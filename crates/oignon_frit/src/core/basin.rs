@@ -1,4 +1,5 @@
-//! Ray sampling inside one watershed basin (c.py `_Basin`; shared by C, H, F, J).
+//! Ray sampling inside one watershed basin (c.py `_Basin`; shared by C, H, F, J; F's `near_top` and
+//! `shoulders` are [`BasinOptions`]).
 
 use super::rays::{argmin_abs, crossing, directions, parabolic_peak, Rays};
 use crate::grid::{Grid, Labels, Mode};
@@ -42,6 +43,11 @@ pub struct BasinSample {
 pub struct BasinOptions {
     /// lower bound of the direction-averaged profile peak above the centre (`min_top`)
     pub min_top: f64,
+    /// f.py `near_top`: take each ray's reference peak height only near the expected radius (≤ 1.3·r + 1), so
+    /// higher bumps beyond the ridge (on an island) do not make the true ridge look like a low peak
+    pub near_top: bool,
+    /// f.py `shoulders`: in rays without a peak, take the "shoulder" (where the slope drops) as the ridge
+    pub shoulders: bool,
 }
 
 pub struct Basin<'a> {
@@ -127,16 +133,30 @@ impl<'a> Basin<'a> {
         let j_lo = searchsorted(rs, r_lo);
         let j_hi_cap = searchsorted(rs, r_hi);
         let ext = rint(1.25 / dr) as usize;
+        // f.py near_top: the reference peak of each ray only up to this index (all peaks otherwise)
+        let j_near = match r {
+            Some(r) if self.opt.near_top => searchsorted(rs, 1.3 * r + 1.0).max(j_lo + 1),
+            _ => usize::MAX,
+        };
         let mut found: Vec<(usize, usize, f64, f64)> = vec![]; // ray, j, dj, pk
         for i in 0..n {
             let row = rays.row(i);
             let j_hi = (bidx[i] + ext).min(j_hi_cap).min(m.saturating_sub(2));
             let mut top = f64::NEG_INFINITY;
+            let mut top_far = f64::NEG_INFINITY; // f.py near_top: the peaks beyond j_near
             let is_lmax = |j: usize| j >= 1 && j + 1 < m && row[j] >= row[j - 1] && row[j] > row[j + 1];
             for j in j_lo.max(1)..=j_hi {
                 if j + 1 < m && is_lmax(j) {
-                    top = top.max(row[j] - center);
+                    if j <= j_near {
+                        top = top.max(row[j] - center);
+                    } else {
+                        top_far = top_far.max(row[j] - center);
+                    }
                 }
+            }
+            if !top.is_finite() {
+                // no peak near the expected radius → the highest peak anywhere
+                top = top_far;
             }
             let pick = (j_lo.max(1)..=j_hi).find(|&j| j + 1 < m && is_lmax(j) && row[j] - center >= 0.5 * top);
             if let Some(j) = pick {
@@ -166,6 +186,45 @@ impl<'a> Basin<'a> {
             if rv >= lvl && rise <= self.sigma.max(0.25 * rv) {
                 rad[i] = rs[j] + dj * dr;
                 hgt[i] = pk;
+            }
+        }
+        if let (true, Some(r)) = (self.opt.shoulders, r) {
+            // f.py shoulders: a rim swallowed by an island slope (uphill beyond the ridge, no peak) → the first
+            // local minimum of the slope after the steepest inner slope where it drops below 0.35× that slope
+            // (only within ± 0.4·r of the expected radius)
+            let lo_j = searchsorted(rs, (0.4 * r).max(0.5));
+            let hi_cap = searchsorted(rs, 1.4 * r + 0.5);
+            for i in 0..n {
+                if rad[i].is_finite() {
+                    continue;
+                }
+                let row = rays.row(i);
+                let d: Vec<f64> = (0..m - 1).map(|j| row[j + 1] - row[j]).collect();
+                let hi_j = (bidx[i] + ext).min(j_hi_cap).min(m.saturating_sub(2)).min(hi_cap);
+                let win = |j: usize| j >= lo_j && j <= hi_j;
+                let mut j1 = 0;
+                let mut best = f64::NEG_INFINITY;
+                for (j, &v) in d.iter().enumerate() {
+                    if win(j) && v > best {
+                        best = v;
+                        j1 = j;
+                    }
+                }
+                let d1 = d[j1];
+                let js = (1..d.len().saturating_sub(1)).find(|&j| {
+                    d[j] < d[j - 1] && d[j] <= d[j + 1] && win(j) && j > j1 && d[j] < 0.35 * d1
+                });
+                let Some(js) = js else { continue };
+                if d1 <= 0.0 {
+                    continue;
+                }
+                let js = js.min(m - 1);
+                let rr = rs[js] + 0.5 * dr;
+                let hh = row[js];
+                if hh - center >= lvl && (rr - r).abs() <= 0.4 * r + 0.5 {
+                    rad[i] = rr;
+                    hgt[i] = hh;
+                }
             }
         }
         BasinSample { rays, center, rad, hgt, bidx }
