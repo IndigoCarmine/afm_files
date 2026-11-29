@@ -314,7 +314,7 @@ fn candidates(
                 r_max,
                 p.n_rays,
                 p.rim_rel_frac,
-                BasinOptions { min_top: 0.0 },
+                BasinOptions { min_top: 0.0, ..Default::default() },
             );
             let (mut fit, mut why) = match basin.refine(cx, cy) {
                 Ok(fit) => (Some(fit), None),

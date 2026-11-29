@@ -125,14 +125,14 @@ pub struct HResult {
     pub deconv: Option<Deconv>,
 }
 
-/// `h.detect_rings_prepared(pre, params)`.
-pub fn detect_prepared(front: &Front, p: &Params) -> MethodResult {
-    detect_prepared_full(front, p).core.to_method_result()
-}
-
-/// `h.detect_rings_prepared` with every field of the Python result.
-pub fn detect_prepared_full(front: &Front, p: &Params) -> HResult {
-    let f = front.nm_per_px;
+/// The per-candidate check of h.py / f.py `detect_rings_prepared` (`check(ring, fit)`): the x derivative of the
+/// front end matches a torus (`grad_ncc` ≥ `min_grad_ncc`) and, with both scan directions, the hole is seen in
+/// Trace and Retrace alike (min/max contrast ≥ `min_tr_ratio`). Fills `grad_ncc` and the two contrasts.
+pub fn evidence_check(
+    front: &Front,
+    min_grad_ncc: f64,
+    min_tr_ratio: f64,
+) -> impl Fn(&mut Ring, &BasinFit) -> String + Sync + '_ {
     let gx = &front.gx;
     let per_dir = if front.dirs.len() == 2 {
         match (front.per_dir(Dir::Trace), front.per_dir(Dir::Retrace)) {
@@ -142,8 +142,7 @@ pub fn detect_prepared_full(front: &Front, p: &Params) -> HResult {
     } else {
         None
     };
-    let (min_grad_ncc, min_tr_ratio) = (p.min_grad_ncc, p.min_tr_ratio);
-    let check = move |ring: &mut Ring, fit: &BasinFit| -> String {
+    move |ring: &mut Ring, fit: &BasinFit| -> String {
         let w = match fit.r_outer {
             Some(ro) if ro != 0.0 => (ro - fit.r) / 1.1774,
             _ => 0.35 * fit.r,
@@ -165,7 +164,18 @@ pub fn detect_prepared_full(front: &Front, p: &Params) -> HResult {
             }
         }
         String::new()
-    };
+    }
+}
+
+/// `h.detect_rings_prepared(pre, params)`.
+pub fn detect_prepared(front: &Front, p: &Params) -> MethodResult {
+    detect_prepared_full(front, p).core.to_method_result()
+}
+
+/// `h.detect_rings_prepared` with every field of the Python result.
+pub fn detect_prepared_full(front: &Front, p: &Params) -> HResult {
+    let f = front.nm_per_px;
+    let check = evidence_check(front, p.min_grad_ncc, p.min_tr_ratio);
     let mut core = c::detect_core(&front.zs, front.sigma, f, &p.core(), Some(&check));
     let mut deconv = None;
     if p.deconv_tip && !core.rings.is_empty() {

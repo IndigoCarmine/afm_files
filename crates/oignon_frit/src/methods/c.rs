@@ -177,7 +177,7 @@ pub fn detect_core(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Opt
     );
     let coef = Spline::from_filtered(zs, Mode::Nearest);
     let (rows, cols) = (zs.h, zs.w);
-    let opt = BasinOptions { min_top: 0.6 * p.k_sigma * sigma };
+    let opt = BasinOptions { min_top: 0.6 * p.k_sigma * sigma, ..Default::default() };
 
     // each seed independently (in parallel), then in seed order
     enum Out {
