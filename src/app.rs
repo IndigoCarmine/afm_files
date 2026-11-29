@@ -1363,7 +1363,7 @@ impl AfmViewerApp {
 
                     let ma = self.plot_marker_a;
                     let mb = self.plot_marker_b;
-                    let ma_h = ma.map(&interp_height);
+                    let ma_h = ma.map(interp_height);
                     let mb_h = mb.map(interp_height);
 
                     let curve: PlotPoints =

@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 //! Ring tune after the pick stage (ringtune/core.py): score → accept → the user's edits → finalize
 //! (centre fit on the rim ridge, then the shape fit).
 
@@ -213,6 +214,7 @@ pub struct FinalResult {
 
 /// Fit a circle to the rim ridge around `(x, y)` (d.py `measure`). Without `r_px`, start from the first peak of the
 /// direction-averaged profile (j.py `profile_radius`).
+#[allow(clippy::too_many_arguments)]
 pub fn center_fit(
     coef: &Spline,
     zs: &Grid,

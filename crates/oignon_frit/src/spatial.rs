@@ -30,7 +30,7 @@ impl PointIndex {
     /// Indices within distance `d` (inclusive) of `(x, y)`, ascending.
     pub fn ball(&self, x: f64, y: f64, d: f64) -> Vec<usize> {
         let mut out = vec![];
-        if !(d >= 0.0) {
+        if d.is_nan() || d < 0.0 {
             return out;
         }
         let c = self.cell;

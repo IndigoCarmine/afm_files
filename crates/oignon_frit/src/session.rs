@@ -104,7 +104,7 @@ fn decode_f32(s: &str) -> Result<Vec<f64>, String> {
         map[c as usize] = i as u8;
     }
     let s = s.as_bytes();
-    if s.len() % 4 != 0 {
+    if !s.len().is_multiple_of(4) {
         return Err("bad base64 length".into());
     }
     let mut bytes = Vec::with_capacity(s.len() / 4 * 3);

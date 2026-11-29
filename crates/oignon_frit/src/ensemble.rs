@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 //! The pick stage: run the methods on one front end, merge their detections into candidates, and compute the
 //! method-independent features (rings.py `run_methods`, `match_detections`, `_merge`, `channel_evidence`,
 //! `ring_features`, `rescore_features`, the lateral scale of `_detect_scaled`).

@@ -1,3 +1,4 @@
+#![allow(clippy::needless_range_loop)] // index loops mirror the numpy code they port
 //! Ray sampling inside one watershed basin (c.py `_Basin`; shared by C, H, F, J; F's `near_top` and
 //! `shoulders` are [`BasinOptions`]).
 

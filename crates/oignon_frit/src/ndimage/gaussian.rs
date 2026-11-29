@@ -24,7 +24,7 @@ pub fn gaussian_kernel1d(sigma: f64, order: usize, radius: usize) -> Vec<f64> {
             if i >= 1 {
                 nq[i - 1] += c * i as f64;
             }
-            if i + 1 <= order {
+            if i < order {
                 nq[i + 1] += -c / s2;
             }
         }

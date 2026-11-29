@@ -1,3 +1,4 @@
+#![allow(clippy::needless_range_loop)] // index loops mirror the numpy code they port
 //! Cubic B-spline prefilter and interpolation (`spline_filter`, `map_coordinates`, `shift`, `zoom`)
 //! with the boundary behaviour of `scipy.ndimage` (checked against scipy 1.18).
 //!

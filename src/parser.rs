@@ -267,7 +267,7 @@ fn decode_image_to_2d(
     let mut flat = Vec::with_capacity(n_pixels);
     match bytes_per_pixel {
         2 => {
-            for chunk in data_bytes[..expected_bytes].chunks_exact(2) {
+            for chunk in data_bytes[..expected_bytes].as_chunks::<2>().0 {
                 let v = if big_endian {
                     i16::from_be_bytes([chunk[0], chunk[1]])
                 } else {
@@ -277,7 +277,7 @@ fn decode_image_to_2d(
             }
         }
         4 => {
-            for chunk in data_bytes[..expected_bytes].chunks_exact(4) {
+            for chunk in data_bytes[..expected_bytes].as_chunks::<4>().0 {
                 let v = if big_endian {
                     i32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
                 } else {
@@ -972,8 +972,8 @@ pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
         }
         let raw = &bytes[off..off + need];
         let mut vals: Vec<f64> = match bpp {
-            2 => raw.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f64).collect(),
-            _ => raw.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect(),
+            2 => raw.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f64).collect(),
+            _ => raw.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect(),
         };
         // stored bottom row first
         let mut flipped = Vec::with_capacity(vals.len());

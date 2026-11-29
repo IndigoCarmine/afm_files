@@ -101,6 +101,7 @@ struct Sampled {
 }
 
 /// d.py `_sample`.
+#[allow(clippy::too_many_arguments)]
 fn sample_d(coef: &Spline, cx: f64, cy: f64, r: f64, r_hi: f64, sigma: f64, ct: &[f64], st: &[f64]) -> Sampled {
     let n = ct.len();
     let r_lo = (0.35 * r).max(0.75);
