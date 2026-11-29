@@ -24,6 +24,9 @@ polynomial line flattening, pan/zoom, and line profile analysis with
 marker-based distance and height difference measurements.
 """
 
+[workspace]
+members = [".", "crates/oignon_frit"]
+
 [[bin]]
 name = "afm_viewer"
 path = "src/main.rs"
@@ -48,6 +51,7 @@ ab_glyph  = "0.2"
 rfd       = "0.17.2"
 image     = "0.25"
 arboard   = "3"
+oignon_frit = { path = "crates/oignon_frit" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2            = "0.6"
