@@ -11,14 +11,17 @@
 //!
 //! Inputs are plain arrays (height in nm, Peak Force Error in V) and the pixel size; nothing here reads files.
 pub mod core;
+pub mod ensemble;
 pub mod front;
 pub mod grid;
 pub mod linalg;
 pub mod methods;
 pub mod ndimage;
 pub mod shape;
+pub mod session;
 pub mod spatial;
 pub mod stats;
+pub mod tune;
 pub mod types;
 
 pub use grid::{Grid, Labels, Mask, Mode};
