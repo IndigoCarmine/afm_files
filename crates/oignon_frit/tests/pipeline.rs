@@ -95,3 +95,47 @@ fn pipeline_real_scan() {
         run(&d);
     }
 }
+
+/// Runs the path with a subset of methods and prints timings (no reference comparison).
+#[test]
+#[ignore]
+fn smoke_subset() {
+    let Some(d) = case("spre_1um_0_00000") else { return };
+    let m = meta(&d);
+    let labels: Vec<String> = m["labels"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    let channels: Vec<Channel> = labels
+        .iter()
+        .enumerate()
+        .map(|(k, l)| Channel { label: l.clone(), image: grid(&d.join(format!("ch{k}.npy"))) })
+        .collect();
+    let nm = m["nm_per_px"].as_array().unwrap();
+    let nm = (nm[0].as_f64().unwrap(), nm[1].as_f64().unwrap());
+    use oignon_frit::Method::*;
+    for scale in [oignon_frit::ensemble::Scale::None, oignon_frit::ensemble::Scale::Auto] {
+        let p = PickParams { methods: vec![A, C, D, E, H, J], scale, ..PickParams::default() };
+        let t = Instant::now();
+        let r = pick(&channels, nm, &p, None, &AtomicBool::new(false)).unwrap();
+        let s = rule_score(&r.candidates, &r.methods);
+        let (acc, _) = accept(&r.candidates, &s, 0.3, r.nm_per_px);
+        let t1 = t.elapsed().as_secs_f64();
+        let items = apply_edits(&r.candidates, &acc, &Edits::default());
+        let mut fp = FinalizeParams::default();
+        fp.shape = false;
+        let t2 = Instant::now();
+        let _ = finalize(&items, &r.zs, r.nm_per_px, r.sigma, &fp);
+        println!("centre fit only {:.2} s", t2.elapsed().as_secs_f64());
+        fp.shape = true;
+        fp.shape_params.psf_px = Some(r.psf_px);
+        let fin = finalize(&items, &r.zs, r.nm_per_px, r.sigma, &fp);
+        let d: Vec<f64> = fin.rings.iter().filter(|g| !g.at_edge).map(|g| g.d_center_nm).collect();
+        println!(
+            "{scale:?}: k={:.2} cands {} accepted {} final {} median d {:.1} nm; pick {t1:.2} s, total {:.2} s",
+            r.lateral_scale,
+            r.candidates.len(),
+            acc.len(),
+            fin.rings.len(),
+            oignon_frit::stats::median(&d),
+            t.elapsed().as_secs_f64()
+        );
+    }
+}
