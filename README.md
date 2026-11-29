@@ -22,6 +22,8 @@ A desktop application for viewing and analyzing Bruker Nanoscope SPM files (`.sp
   - **Marker A/B** — Click on the plot to place two markers; ΔD (distance) and ΔH (height difference) are displayed prominently
   - Right-click on the plot to clear markers
   - Export profile as CSV or PNG
+- **Rings tab** — detect ring-shaped molecules (toroids) and measure their diameters
+  (see [Ring detection](#ring-detection))
 
 ## Supported File Formats
 
@@ -127,6 +129,23 @@ is enough for a quick lookup.
 
 matches `20260101_sampleA_p1_run3_EtOH10_scan.003` — a date before 2026-08-08,
 three arbitrary segments, the literal `EtOH10`, then anything.
+
+### Ring detection
+
+The **Rings** tab finds rings with eight detection methods (crate
+`crates/oignon_frit`) and lets you correct the result by hand.
+
+1. **Pick** — runs the methods on the current file. *Lateral scale: Auto* adapts the
+   methods (tuned for ~10 nm rings) to larger rings.
+2. **Reject** — the *sensitivity* slider sets how many methods must agree. On the image:
+   click a ring (or press Del over it) to remove it, click a red one to turn it back on,
+   drag the centre to move, drag the rim to resize, Shift+drag to draw a ring,
+   Shift+click to add one sized by the fit. N jumps to the next ambiguous ring, Z undoes.
+3. **Finalize** — fits each ring's centre and rim shape. Rings placed by hand (cyan) are
+   kept as drawn. With *Show final* on, the same edits apply to the final rings directly.
+4. **Export** — diameter histogram, CSV, overlay PNG, the session (JSON), and
+   **ImageJ / Fiji ROIs** (`.zip` for the ROI Manager, with the image as a TIFF
+   calibrated in nm).
 
 ## License
 
