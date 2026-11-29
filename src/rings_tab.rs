@@ -33,6 +33,7 @@ struct Job {
     cancel: Arc<AtomicBool>,
     what: &'static str,
     log: Vec<String>,
+    started: std::time::Instant,
 }
 
 /// What was picked, plus the user's decisions.
@@ -225,6 +226,7 @@ pub struct RingsTab {
     drag_ring: Option<usize>,
     /// file read by the running pick job
     pending_source: Option<PathBuf>,
+    shape_fit: bool,
 }
 
 impl Default for RingsTab {
@@ -245,6 +247,7 @@ impl Default for RingsTab {
             pan: Vec2::ZERO,
             drag_ring: None,
             pending_source: None,
+            shape_fit: true,
         }
     }
 }
@@ -307,17 +310,25 @@ impl RingsTab {
             })();
             send(JobMsg::Picked(Box::new(result)));
         });
-        self.job = Some(Job { rx, cancel, what: "Pick", log: vec![format!("reading {}", path.display())] });
+        self.job = Some(Job {
+            rx,
+            cancel,
+            what: "Pick",
+            log: vec![format!("reading {}", path.display())],
+            started: std::time::Instant::now(),
+        });
         self.pending_source = Some(path);
     }
 
     fn start_finalize(&mut self, ctx: &egui::Context) {
         let Some(t) = &self.tune else { return };
         let items = t.final_items();
+        let n_items = items.len();
         let zs = t.zs.clone();
         let (f, sigma) = (t.nm_per_px, t.sigma);
         let mut fp = FinalizeParams::default();
         fp.shape_params.psf_px = Some(t.psf_px);
+        fp.shape = self.shape_fit;
         let (tx, rx) = channel();
         let ctx2 = ctx.clone();
         std::thread::spawn(move || {
@@ -325,7 +336,18 @@ impl RingsTab {
             let _ = tx.send(JobMsg::Finalized(Box::new(r)));
             ctx2.request_repaint();
         });
-        self.job = Some(Job { rx, cancel: Arc::new(AtomicBool::new(false)), what: "Finalize", log: vec![] });
+        let log = vec![if self.shape_fit {
+            format!("centre fit + shape fit of {} rings", n_items)
+        } else {
+            format!("centre fit of {} rings", n_items)
+        }];
+        self.job = Some(Job {
+            rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+            what: "Finalize",
+            log,
+            started: std::time::Instant::now(),
+        });
     }
 
     fn poll_job(&mut self) {
@@ -446,10 +468,12 @@ impl RingsTab {
                 self.start_pick(ctx, current.unwrap().to_path_buf(), cal);
             }
             if let Some(job) = &self.job {
-                if ui.button("Cancel").clicked() {
+                if job.what == "Pick" && ui.button("Cancel").clicked() {
                     job.cancel.store(true, Ordering::Relaxed);
                 }
                 ui.spinner();
+                ui.label(format!("{} {:.0} s", job.what, job.started.elapsed().as_secs_f64()));
+                ctx.request_repaint_after(std::time::Duration::from_millis(500));
             }
         });
         if let Some(job) = &self.job {
@@ -539,6 +563,9 @@ impl RingsTab {
             if ui.add_enabled(!self.job.is_some(), egui::Button::new("Finalize")).on_hover_text("Centre fit on the rim ridge, then shape fit (circle + harmonics)").clicked() {
                 self.start_finalize(ctx);
             }
+            ui.checkbox(&mut self.shape_fit, "shape fit").on_hover_text(
+                "Fit the rim ridge as circle + harmonic distortion (slower: tens of seconds for hundreds of large rings)",
+            );
             ui.checkbox(&mut self.show_final, "Show final");
         });
         let Some(t) = &self.tune else { return };

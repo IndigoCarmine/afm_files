@@ -2,9 +2,8 @@
 
 use super::lsq::least_squares;
 use super::ShapeParams;
-use crate::grid::{Grid, Mode};
+use crate::grid::Grid;
 use crate::linalg::pinv;
-use crate::ndimage::gaussian::gaussian_filter;
 use nalgebra::DMatrix;
 
 /// One ring's fit in pixel units (`ShapeFit` of ring_shape.py).
@@ -172,6 +171,33 @@ pub struct Patch {
     /// sample coordinates: columns `xs`, rows `ys`
     pub xs: Vec<f64>,
     pub ys: Vec<f64>,
+    /// blur + pixel mean as banded operators (rows, columns): (first sample index, weights) per pixel
+    ky: Vec<(usize, Vec<f64>)>,
+    kx: Vec<(usize, Vec<f64>)>,
+}
+
+/// `gaussian_filter(·, sigma, mode="nearest")` along one axis of `n_os = n·os` samples followed by the mean of
+/// each block of `os`, as one banded operator per output pixel.
+fn blur_mean_operator(n: usize, os: usize, sigma: f64) -> Vec<(usize, Vec<f64>)> {
+    let n_os = n * os;
+    let radius = crate::ndimage::gaussian::gaussian_radius(sigma);
+    let k = crate::ndimage::gaussian::gaussian_kernel1d(sigma, 0, radius);
+    let r = radius as isize;
+    (0..n)
+        .map(|px| {
+            let mut dense = vec![0.0; n_os];
+            for p in 0..os {
+                let i = (px * os + p) as isize;
+                for (t, &kv) in k.iter().enumerate() {
+                    let src = (i - (t as isize - r)).clamp(0, n_os as isize - 1) as usize;
+                    dense[src] += kv / os as f64;
+                }
+            }
+            let first = dense.iter().position(|&v| v != 0.0).unwrap_or(0);
+            let last = dense.iter().rposition(|&v| v != 0.0).unwrap_or(0);
+            (first, dense[first..=last].to_vec())
+        })
+        .collect()
 }
 
 impl Patch {
@@ -213,21 +239,44 @@ impl Patch {
                 ys.push((i0 + a) as f64 + o);
             }
         }
-        Patch { i0, j0, hh, ww, mask, inside_frac, z: zv, x: xv, y: yv, os, psf, xs, ys }
+        let (ky, kx) = if psf > 0.0 && hh > 0 && ww > 0 {
+            (blur_mean_operator(hh, os, psf * os as f64), blur_mean_operator(ww, os, psf * os as f64))
+        } else {
+            (vec![], vec![])
+        };
+        Patch { i0, j0, hh, ww, mask, inside_frac, z: zv, x: xv, y: yv, os, psf, xs, ys, ky, kx }
     }
 
     /// Sample grid → window pixels (blur → pixel mean → inside the circle).
     pub fn reduce(&self, a: &[f64]) -> Vec<f64> {
         let (sw, os) = (self.ww * self.os, self.os);
-        let blurred;
-        let a = if self.psf > 0.0 {
-            blurred = gaussian_filter(&Grid::from_vec(sw, self.hh * os, a.to_vec()), self.psf * os as f64, Mode::Nearest).data;
-            &blurred[..]
-        } else {
-            a
-        };
-        let norm = 1.0 / (os * os) as f64;
         let mut out = Vec::with_capacity(self.z.len());
+        if self.psf > 0.0 {
+            // rows: t[r][v] = Σ_u ky[r][u] a[u][v]; columns only for the pixels inside the circle
+            let mut t = vec![0.0; sw];
+            for r in 0..self.hh {
+                if !self.mask[r * self.ww..(r + 1) * self.ww].iter().any(|&m| m) {
+                    continue;
+                }
+                t.iter_mut().for_each(|v| *v = 0.0);
+                let (u0, wy) = &self.ky[r];
+                for (k, &w) in wy.iter().enumerate() {
+                    let row = &a[(u0 + k) * sw..(u0 + k + 1) * sw];
+                    for (tv, &av) in t.iter_mut().zip(row) {
+                        *tv += w * av;
+                    }
+                }
+                for c in 0..self.ww {
+                    if !self.mask[r * self.ww + c] {
+                        continue;
+                    }
+                    let (v0, wx) = &self.kx[c];
+                    out.push(wx.iter().zip(&t[*v0..v0 + wx.len()]).map(|(w, v)| w * v).sum());
+                }
+            }
+            return out;
+        }
+        let norm = 1.0 / (os * os) as f64;
         for r in 0..self.hh {
             for c in 0..self.ww {
                 if !self.mask[r * self.ww + c] {
@@ -463,4 +512,41 @@ pub fn resid_corr(pt: &Patch, res: &[f64]) -> f64 {
         out *= (1.0 + rho) / (1.0 - rho);
     }
     out
+}
+
+#[cfg(test)]
+mod blur_tests {
+    use super::*;
+    use crate::grid::Mode;
+    use crate::ndimage::gaussian::gaussian_filter;
+
+    /// The banded blur + pixel-mean operator equals `gaussian_filter(nearest)` followed by the block mean.
+    #[test]
+    fn banded_reduce_equals_blur_then_mean() {
+        let z = Grid::from_fn(40, 40, |x, y| ((x * 7 + y * 3) % 11) as f64);
+        let (os, psf) = (2usize, 1.7);
+        let pt = Patch::new(&z, 19.3, 20.6, 9.0, os, psf);
+        let (sw, sh) = (pt.ww * os, pt.hh * os);
+        let a: Vec<f64> = (0..sw * sh).map(|i| ((i * 37) % 101) as f64 * 0.01 - 0.3).collect();
+        let got = pt.reduce(&a);
+        let b = gaussian_filter(&Grid::from_vec(sw, sh, a), psf * os as f64, Mode::Nearest);
+        let mut want = vec![];
+        for r in 0..pt.hh {
+            for c in 0..pt.ww {
+                if pt.mask[r * pt.ww + c] {
+                    let mut s = 0.0;
+                    for p in 0..os {
+                        for q in 0..os {
+                            s += b.get(c * os + q, r * os + p);
+                        }
+                    }
+                    want.push(s / (os * os) as f64);
+                }
+            }
+        }
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(&want) {
+            assert!((g - w).abs() < 1e-12, "{g} vs {w}");
+        }
+    }
 }

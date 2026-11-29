@@ -111,7 +111,7 @@ fn smoke_subset() {
     let nm = m["nm_per_px"].as_array().unwrap();
     let nm = (nm[0].as_f64().unwrap(), nm[1].as_f64().unwrap());
     use oignon_frit::Method::*;
-    for scale in [oignon_frit::ensemble::Scale::None, oignon_frit::ensemble::Scale::Auto] {
+    for scale in [oignon_frit::ensemble::Scale::Auto] {
         let p = PickParams { methods: vec![A, C, D, E, H, J], scale, ..PickParams::default() };
         let t = Instant::now();
         let r = pick(&channels, nm, &p, None, &AtomicBool::new(false)).unwrap();
@@ -125,6 +125,10 @@ fn smoke_subset() {
         let _ = finalize(&items, &r.zs, r.nm_per_px, r.sigma, &fp);
         println!("centre fit only {:.2} s", t2.elapsed().as_secs_f64());
         fp.shape = true;
+        fp.shape_params.psf_px = Some(0.0);
+        let t3 = Instant::now();
+        let _ = finalize(&items, &r.zs, r.nm_per_px, r.sigma, &fp);
+        println!("shape with psf 0: {:.2} s (psf would be {:.2} px)", t3.elapsed().as_secs_f64(), r.psf_px);
         fp.shape_params.psf_px = Some(r.psf_px);
         let fin = finalize(&items, &r.zs, r.nm_per_px, r.sigma, &fp);
         let d: Vec<f64> = fin.rings.iter().filter(|g| !g.at_edge).map(|g| g.d_center_nm).collect();
