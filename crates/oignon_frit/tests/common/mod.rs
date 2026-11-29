@@ -38,8 +38,10 @@ pub fn assert_close(name: &str, got: &[f64], want: &[f64], tol: f64) {
 pub type Xyd = (f64, f64, f64);
 
 /// Fixture directory of a case ("sim", or a .spm stem); `None` (and a note on stderr) when it was not generated.
+/// The git-ignored fixtures live in the main checkout; set `OIGNON_FIXTURES` to use them from a worktree.
 pub fn case(name: &str) -> Option<PathBuf> {
-    let d = dir("fixtures").join(name);
+    let base = std::env::var_os("OIGNON_FIXTURES").map(PathBuf::from).unwrap_or_else(|| dir("fixtures"));
+    let d = base.join(name);
     if d.join("meta.json").exists() {
         Some(d)
     } else {
