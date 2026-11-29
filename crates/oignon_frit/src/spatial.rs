@@ -11,10 +11,16 @@ pub struct PointIndex {
 impl PointIndex {
     /// `cell` should be about the typical query radius.
     pub fn new(pts: Vec<(f64, f64)>, cell: f64) -> Self {
-        let cell = if cell.is_finite() && cell > 0.0 { cell } else { 1.0 };
+        let cell = if cell.is_finite() && cell > 0.0 {
+            cell
+        } else {
+            1.0
+        };
         let mut map: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
         for (i, &(x, y)) in pts.iter().enumerate() {
-            map.entry(((x / cell).floor() as i64, (y / cell).floor() as i64)).or_default().push(i);
+            map.entry(((x / cell).floor() as i64, (y / cell).floor() as i64))
+                .or_default()
+                .push(i);
         }
         Self { pts, cell, map }
     }

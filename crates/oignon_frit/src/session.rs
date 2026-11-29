@@ -36,7 +36,12 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(source: Option<String>, params: &PickParams, r: &PickResult, threshold: f64) -> Self {
+    pub fn new(
+        source: Option<String>,
+        params: &PickParams,
+        r: &PickResult,
+        threshold: f64,
+    ) -> Self {
         Self {
             version: VERSION,
             source,
@@ -51,7 +56,11 @@ impl Session {
             zs_w: r.zs.w,
             zs_h: r.zs.h,
             zs_f32: encode_f32(&r.zs.data),
-            method_counts: r.per_method.iter().map(|(m, mr, _)| (m.name().to_string(), mr.rings.len())).collect(),
+            method_counts: r
+                .per_method
+                .iter()
+                .map(|(m, mr, _)| (m.name().to_string(), mr.rings.len()))
+                .collect(),
             warnings: r.warnings.clone(),
             threshold,
             edits: Edits::default(),
@@ -74,10 +83,15 @@ impl Session {
 
     pub fn load(path: &Path) -> Result<Self, String> {
         let s = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut v: Session = serde_json::from_str(&s).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut v: Session =
+            serde_json::from_str(&s).map_err(|e| format!("{}: {e}", path.display()))?;
         v.edits.fix_uids();
         if v.version > VERSION {
-            return Err(format!("{}: session version {} is newer than this program ({VERSION})", path.display(), v.version));
+            return Err(format!(
+                "{}: session version {} is newer than this program ({VERSION})",
+                path.display(),
+                v.version
+            ));
         }
         Ok(v)
     }
@@ -93,8 +107,16 @@ fn encode_f32(v: &[f64]) -> String {
         let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
         out.push(B64[(n >> 18) as usize & 63] as char);
         out.push(B64[(n >> 12) as usize & 63] as char);
-        out.push(if ch.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if ch.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+        out.push(if ch.len() > 1 {
+            B64[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if ch.len() > 2 {
+            B64[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -135,7 +157,10 @@ fn decode_f32(s: &str) -> Result<Vec<f64>, String> {
     if bytes.len() % 4 != 0 {
         return Err("bad image byte length".into());
     }
-    Ok(bytes.chunks(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64).collect())
+    Ok(bytes
+        .chunks(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64)
+        .collect())
 }
 
 #[cfg(test)]
@@ -159,7 +184,14 @@ mod round_trip {
     #[test]
     fn save_and_load() {
         let r = PickResult {
-            candidates: vec![Candidate { id: 0, x_px: 3.0, y_px: 4.0, d_center_nm: 8.0, methods: vec![Method::C], ..Default::default() }],
+            candidates: vec![Candidate {
+                id: 0,
+                x_px: 3.0,
+                y_px: 4.0,
+                d_center_nm: 8.0,
+                methods: vec![Method::C],
+                ..Default::default()
+            }],
             features: vec![vec![1.0, 2.0]],
             feature_names: vec!["a".into(), "b".into()],
             methods: vec![Method::C],
@@ -189,10 +221,15 @@ mod round_trip {
 
     #[test]
     fn old_added_form_still_loads() {
-        let mut e: Edits = serde_json::from_str(r#"{"off":[],"on":[],"moved":{},"added":[[1.0,2.0],[3.0,4.0]]}"#).unwrap();
+        let mut e: Edits =
+            serde_json::from_str(r#"{"off":[],"on":[],"moved":{},"added":[[1.0,2.0],[3.0,4.0]]}"#)
+                .unwrap();
         e.fix_uids();
         assert_eq!(e.added.len(), 2);
         assert!(e.added[0].uid != 0 && e.added[0].uid != e.added[1].uid);
-        assert_eq!((e.added[1].x_px, e.added[1].y_px, e.added[1].d_nm), (3.0, 4.0, None));
+        assert_eq!(
+            (e.added[1].x_px, e.added[1].y_px, e.added[1].d_nm),
+            (3.0, 4.0, None)
+        );
     }
 }

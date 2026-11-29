@@ -109,7 +109,13 @@ impl Default for Params {
 
 /// `d.preprocess` → (smoothed image, σ).
 pub fn preprocess(z: &Grid, nm_per_px: f64, p: &Params) -> (Grid, f64) {
-    pre(z, nm_per_px, p.smooth_nm, p.flatten_rows, SigmaKind::NeighbourDiff)
+    pre(
+        z,
+        nm_per_px,
+        p.smooth_nm,
+        p.flatten_rows,
+        SigmaKind::NeighbourDiff,
+    )
 }
 
 /// `_U`: normalised radius grid `u = r / R` (ridge = 1).
@@ -138,7 +144,11 @@ impl Template {
         }
         // generic: Gaussian rim cross-section (σ = 0.3 R, at least 0.8 px), window to 2.2σ outside the ridge
         let w = (0.3 * r).max(0.8) / r;
-        let prof = self.u.iter().map(|&u| (-0.5 * ((u - 1.0) / w).powi(2)).exp()).collect();
+        let prof = self
+            .u
+            .iter()
+            .map(|&u| (-0.5 * ((u - 1.0) / w).powi(2)).exp())
+            .collect();
         (prof, (1.0 + 2.2 * w).clamp(1.4, 2.4))
     }
 }
@@ -147,7 +157,13 @@ impl Template {
 pub fn generic_template() -> Template {
     let u = u_grid();
     let n = u.len();
-    Template { u, prof: vec![0.0; n], r_px: None, u_win: 2.0, n: 0 }
+    Template {
+        u,
+        prof: vec![0.0; n],
+        r_px: None,
+        u_win: 2.0,
+        n: 0,
+    }
 }
 
 /// `_kernel(t, R, ox, oy)` → (zero-mean unit-norm 2-D template, circular window mask, original norm).
@@ -197,7 +213,9 @@ pub fn radii(r_min: f64, r_max: f64, step: f64) -> Vec<f64> {
     if n == 0 {
         return vec![r_min];
     }
-    (0..=n).map(|i| r_min * (r_max / r_min).powf(i as f64 / n as f64)).collect()
+    (0..=n)
+        .map(|i| r_min * (r_max / r_min).powf(i as f64 / n as f64))
+        .collect()
 }
 
 /// `_pick(templates, R)`: the learned template closest in log-size, or the first (generic) one.
@@ -229,7 +247,13 @@ impl NccImage {
         let zp = zs.pad(pad, Mode::Mirror);
         let zp2 = zp.map(|v| v * v);
         let k = 2 * pad + 1;
-        Self { w: zs.w, h: zs.h, pad, c1: Convolver::new(&zp, k, k), c2: Convolver::new(&zp2, k, k) }
+        Self {
+            w: zs.w,
+            h: zs.h,
+            pad,
+            c1: Convolver::new(&zp, k, k),
+            c2: Convolver::new(&zp2, k, k),
+        }
     }
 
     /// `fftconvolve(pad(img, h, "reflect"), k, "valid")` for a kernel of half-width `h ≤ pad`.
@@ -264,8 +288,18 @@ fn half_width(templates: &[Template], r: f64) -> usize {
 }
 
 /// `ncc_peaks`: per-scale local maxima (x, y, R, NCC) with NCC > thr and amplitude > 0, scale by scale.
-pub fn ncc_peaks(zs: &Grid, templates: &[Template], radii: &[f64], sigma: f64, thr: f64) -> Vec<[f64; 4]> {
-    let pad = radii.iter().map(|&r| half_width(templates, r)).max().unwrap_or(0);
+pub fn ncc_peaks(
+    zs: &Grid,
+    templates: &[Template],
+    radii: &[f64],
+    sigma: f64,
+    thr: f64,
+) -> Vec<[f64; 4]> {
+    let pad = radii
+        .iter()
+        .map(|&r| half_width(templates, r))
+        .max()
+        .unwrap_or(0);
     let img = NccImage::new(zs, pad);
     let per: Vec<Vec<[f64; 4]>> = radii
         .par_iter()
@@ -393,10 +427,20 @@ pub fn kmeans(x: &[Vec<f64>], k: usize, seed: u64, n_init: usize) -> (Vec<usize>
     for _ in 0..n_init {
         let mut c: Vec<Vec<f64>> = vec![x[rng.integers(n)].clone()];
         for _ in 1..k {
-            let d2: Vec<f64> =
-                x.iter().map(|xi| c.iter().map(|ci| sqdist(xi, ci)).fold(f64::INFINITY, f64::min)).collect();
+            let d2: Vec<f64> = x
+                .iter()
+                .map(|xi| {
+                    c.iter()
+                        .map(|ci| sqdist(xi, ci))
+                        .fold(f64::INFINITY, f64::min)
+                })
+                .collect();
             let s: f64 = d2.iter().sum();
-            let j = if s > 0.0 { rng.choice(&d2) } else { rng.integers(n) };
+            let j = if s > 0.0 {
+                rng.choice(&d2)
+            } else {
+                rng.integers(n)
+            };
             c.push(x[j].clone());
         }
         let assign = |c: &[Vec<f64>]| -> Vec<usize> {
@@ -423,15 +467,17 @@ pub fn kmeans(x: &[Vec<f64>], k: usize, seed: u64, n_init: usize) -> (Vec<usize>
                 let members: Vec<usize> = (0..n).filter(|&i| lab[i] == j).collect();
                 if !members.is_empty() {
                     for d in 0..dim {
-                        nc[d] = members.iter().map(|&i| x[i][d]).sum::<f64>() / members.len() as f64;
+                        nc[d] =
+                            members.iter().map(|&i| x[i][d]).sum::<f64>() / members.len() as f64;
                     }
                 }
             }
             // np.allclose(newC, C): |a − b| ≤ 1e-8 + 1e-5·|b|
-            let close = new_c
-                .iter()
-                .zip(&c)
-                .all(|(a, b)| a.iter().zip(b).all(|(p, q)| (p - q).abs() <= 1e-8 + 1e-5 * q.abs()));
+            let close = new_c.iter().zip(&c).all(|(a, b)| {
+                a.iter()
+                    .zip(b)
+                    .all(|(p, q)| (p - q).abs() <= 1e-8 + 1e-5 * q.abs())
+            });
             if close {
                 break;
             }
@@ -450,11 +496,19 @@ pub fn kmeans(x: &[Vec<f64>], k: usize, seed: u64, n_init: usize) -> (Vec<usize>
 pub fn learn_templates(coef: &Spline, rings_px: &[(f64, f64, f64)], p: &Params) -> Vec<Template> {
     let u = u_grid();
     let take = &rings_px[..rings_px.len().min(p.max_learn)];
-    let qs: Vec<Vec<f64>> = take.par_iter().map(|&(x, y, r)| profile(coef, &u, x, y, r, 72)).collect();
+    let qs: Vec<Vec<f64>> = take
+        .par_iter()
+        .map(|&(x, y, r)| profile(coef, &u, x, y, r, 72))
+        .collect();
     let mut prof: Vec<Vec<f64>> = vec![];
     let mut rs: Vec<f64> = vec![];
     for (q, &(_, _, r)) in qs.into_iter().zip(take) {
-        let fl: Vec<f64> = u.iter().zip(&q).filter(|p| *p.0 <= 0.2).map(|p| *p.1).collect();
+        let fl: Vec<f64> = u
+            .iter()
+            .zip(&q)
+            .filter(|p| *p.0 <= 0.2)
+            .map(|p| *p.1)
+            .collect();
         let floor = median(&fl);
         let rim = u
             .iter()
@@ -474,11 +528,16 @@ pub fn learn_templates(coef: &Spline, rings_px: &[(f64, f64, f64)], p: &Params) 
     // size classes: k-means on the profiles in absolute radius (resampled on a common r grid)
     let rmax = rs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let r_grid = linspace(0.0, 2.0 * rmax, 60, true);
-    let feat: Vec<Vec<f64>> =
-        prof.iter().zip(&rs).map(|(q, &r)| r_grid.iter().map(|&g| interp(g / r, &u, q)).collect()).collect();
+    let feat: Vec<Vec<f64>> = prof
+        .iter()
+        .zip(&rs)
+        .map(|(q, &r)| r_grid.iter().map(|&g| interp(g / r, &u, q)).collect())
+        .collect();
     let nf = feat.len();
     let dim = feat[0].len();
-    let mean: Vec<f64> = (0..dim).map(|d| feat.iter().map(|f| f[d]).sum::<f64>() / nf as f64).collect();
+    let mean: Vec<f64> = (0..dim)
+        .map(|d| feat.iter().map(|f| f[d]).sum::<f64>() / nf as f64)
+        .collect();
     let mut labels = vec![0usize; nf];
     let mut ss_prev: f64 = feat.iter().map(|f| sqdist(f, &mean)).sum();
     for k in 2..=p.max_classes {
@@ -503,7 +562,10 @@ pub fn learn_templates(coef: &Spline, rings_px: &[(f64, f64, f64)], p: &Params) 
         meds.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let separated = meds.windows(2).all(|w| w[1] / w[0] > 1.2);
         let min_size = *sizes.iter().min().unwrap();
-        if min_size as f64 >= (p.min_seeds as f64).max(0.1 * nf as f64) && ss <= 0.6 * ss_prev && separated {
+        if min_size as f64 >= (p.min_seeds as f64).max(0.1 * nf as f64)
+            && ss <= 0.6 * ss_prev
+            && separated
+        {
             labels = lab;
             ss_prev = ss;
         } else {
@@ -516,25 +578,45 @@ pub fn learn_templates(coef: &Spline, rings_px: &[(f64, f64, f64)], p: &Params) 
     let mut out = vec![];
     for j in uniq {
         let sel: Vec<usize> = (0..nf).filter(|&i| labels[i] == j).collect();
-        let t: Vec<f64> = (0..u.len()).map(|c| median(&sel.iter().map(|&i| prof[i][c]).collect::<Vec<_>>())).collect();
+        let t: Vec<f64> = (0..u.len())
+            .map(|c| median(&sel.iter().map(|&i| prof[i][c]).collect::<Vec<_>>()))
+            .collect();
         // window: a bit beyond the outer half-height position u_o
-        let lo = (0..u.len()).filter(|&c| u[c] > 1.0 && u[c] <= 2.4).map(|c| t[c]).fold(f64::INFINITY, f64::min);
+        let lo = (0..u.len())
+            .filter(|&c| u[c] > 1.0 && u[c] <= 2.4)
+            .map(|c| t[c])
+            .fold(f64::INFINITY, f64::min);
         let below = (0..u.len()).find(|&c| u[c] > 1.0 && t[c] <= 0.5 * (1.0 + lo));
         let u_o = below.map(|c| u[c]).unwrap_or(1.6);
         let u_win = (u_o + 0.6 * (u_o - 1.0)).clamp(1.4, 2.3);
         let r_px = median(&sel.iter().map(|&i| rs[i]).collect::<Vec<_>>());
-        out.push(Template { u: u.clone(), prof: t, r_px: Some(r_px), u_win, n: sel.len() });
+        out.push(Template {
+            u: u.clone(),
+            prof: t,
+            r_px: Some(r_px),
+            u_win,
+            n: sel.len(),
+        });
     }
     out.sort_by(|a, b| a.r_px.partial_cmp(&b.r_px).unwrap());
     out
 }
 
 /// d.py `_reject_reason` ("" = accepted); `strict` = the seed conditions.
-pub fn reject_reason(g: &Detection, fit: &RayFit, p: &Params, r_min: f64, r_max: f64, sigma: f64, strict: bool) -> String {
+pub fn reject_reason(
+    g: &Detection,
+    fit: &RayFit,
+    p: &Params,
+    r_min: f64,
+    r_max: f64,
+    sigma: f64,
+    strict: bool,
+) -> String {
     if fit.r < r_min * 0.95 || fit.r > r_max * 1.05 {
         return format!("直径が範囲外 ({} nm)", fmt_g(g.d_center_nm, 3));
     }
-    let (mut min_c, mut min_ax, mut min_dip) = (p.min_completeness, p.min_axis_ratio, p.min_dip_frac);
+    let (mut min_c, mut min_ax, mut min_dip) =
+        (p.min_completeness, p.min_axis_ratio, p.min_dip_frac);
     let (mut max_bump, mut max_res) = (p.max_inner_bump_frac, p.max_resid_frac);
     if strict {
         // seeds: ridge all around, nearly circular, deep centre
@@ -588,28 +670,45 @@ impl Ctx<'_> {
         let (p, npp, sigma) = (self.p, self.nm_per_px, self.sigma);
         cands
             .par_iter()
-            .map(|&(x0, y0, r0, ncc)| match measure(self.coef, x0, y0, r0, self.r_max, sigma, p.n_rays) {
-                Err(why) => MCand { ring: None, xy: (x0, y0), why: why.to_string(), elite: false },
-                Ok(fit) => {
-                    let r_out = fit.r_outer.unwrap_or(fit.r);
-                    let ring = Detection {
-                        x_px: fit.cx,
-                        y_px: fit.cy,
-                        d_center_nm: 2.0 * fit.r * npp,
-                        d_outer_nm: fit.r_outer.map(|v| 2.0 * v * npp),
-                        d_inner_nm: fit.r_inner.map(|v| 2.0 * v * npp),
-                        rim_height_nm: fit.rim - fit.bg,
-                        dip_nm: fit.rim - fit.center,
-                        axis_ratio: fit.axis_ratio,
-                        completeness: fit.completeness,
-                        resid_nm: fit.resid * npp,
-                        score: ncc,
-                        at_edge: at_edge(fit.cx, fit.cy, r_out, cols, rows),
-                    };
-                    let why = reject_reason(&ring, &fit, p, self.r_min, self.r_max, sigma, strict);
-                    let elite = why.is_empty()
-                        && (strict || reject_reason(&ring, &fit, p, self.r_min, self.r_max, sigma, true).is_empty());
-                    MCand { ring: Some(ring), xy: (x0, y0), why, elite }
+            .map(|&(x0, y0, r0, ncc)| {
+                match measure(self.coef, x0, y0, r0, self.r_max, sigma, p.n_rays) {
+                    Err(why) => MCand {
+                        ring: None,
+                        xy: (x0, y0),
+                        why: why.to_string(),
+                        elite: false,
+                    },
+                    Ok(fit) => {
+                        let r_out = fit.r_outer.unwrap_or(fit.r);
+                        let ring = Detection {
+                            x_px: fit.cx,
+                            y_px: fit.cy,
+                            d_center_nm: 2.0 * fit.r * npp,
+                            d_outer_nm: fit.r_outer.map(|v| 2.0 * v * npp),
+                            d_inner_nm: fit.r_inner.map(|v| 2.0 * v * npp),
+                            rim_height_nm: fit.rim - fit.bg,
+                            dip_nm: fit.rim - fit.center,
+                            axis_ratio: fit.axis_ratio,
+                            completeness: fit.completeness,
+                            resid_nm: fit.resid * npp,
+                            score: ncc,
+                            at_edge: at_edge(fit.cx, fit.cy, r_out, cols, rows),
+                        };
+                        let why =
+                            reject_reason(&ring, &fit, p, self.r_min, self.r_max, sigma, strict);
+                        let elite = why.is_empty()
+                            && (strict
+                                || reject_reason(
+                                    &ring, &fit, p, self.r_min, self.r_max, sigma, true,
+                                )
+                                .is_empty());
+                        MCand {
+                            ring: Some(ring),
+                            xy: (x0, y0),
+                            why,
+                            elite,
+                        }
+                    }
                 }
             })
             .collect()
@@ -617,7 +716,10 @@ impl Ctx<'_> {
 
     /// `run(img, cf, templates, thr, strict)` of `detect_rings`.
     fn run(&self, templates: &[Template], thr: f64, strict: bool) -> Vec<MCand> {
-        let cands = candidates(&ncc_peaks(self.zs, templates, &self.radii, self.sigma, thr), self.r_max);
+        let cands = candidates(
+            &ncc_peaks(self.zs, templates, &self.radii, self.sigma, thr),
+            self.r_max,
+        );
         self.measure_all(&cands, strict)
     }
 }
@@ -626,12 +728,20 @@ impl Ctx<'_> {
 fn height_bounds(p: &Params, h_ref: Option<f64>) -> (Option<f64>, Option<f64>) {
     match h_ref {
         None => (None, p.max_rim_height_nm),
-        Some(h) => (Some(p.min_rim_height_frac * h), Some(p.max_rim_height_nm.unwrap_or(3.0 * h))),
+        Some(h) => (
+            Some(p.min_rim_height_frac * h),
+            Some(p.max_rim_height_nm.unwrap_or(3.0 * h)),
+        ),
     }
 }
 
 fn rej(g: &Detection, reason: String) -> Rejected {
-    Rejected { ring: Some(g.clone()), x_px: g.x_px, y_px: g.y_px, reason }
+    Rejected {
+        ring: Some(g.clone()),
+        x_px: g.x_px,
+        y_px: g.y_px,
+        reason,
+    }
 }
 
 /// `_finalize`: individual reasons → NCC threshold → duplicates → composites → rim height.
@@ -650,17 +760,36 @@ fn finalize(
     for c in items {
         let (x0, y0) = c.xy;
         if !c.why.is_empty() {
-            rejected.push(Rejected { ring: c.ring, x_px: x0, y_px: y0, reason: c.why });
+            rejected.push(Rejected {
+                ring: c.ring,
+                x_px: x0,
+                y_px: y0,
+                reason: c.why,
+            });
             continue;
         }
         let g = c.ring.expect("measured candidate");
         if g.score < thr {
             let why = format!("NCC が低い ({:.2} < {:.2})", g.score, thr);
-            rejected.push(Rejected { ring: Some(g), x_px: x0, y_px: y0, reason: why });
+            rejected.push(Rejected {
+                ring: Some(g),
+                x_px: x0,
+                y_px: y0,
+                reason: why,
+            });
         } else if dip_ref.is_some_and(|d| g.score < p.seed_ncc && g.dip_nm < p.weak_dip_frac * d) {
             // weak shape match and shallow: an accidental pattern of the substrate or the noise
-            let why = format!("NCC が弱く浅い (NCC {:.2}, くぼみ {} nm)", g.score, fmt_g(g.dip_nm, 2));
-            rejected.push(Rejected { ring: Some(g), x_px: x0, y_px: y0, reason: why });
+            let why = format!(
+                "NCC が弱く浅い (NCC {:.2}, くぼみ {} nm)",
+                g.score,
+                fmt_g(g.dip_nm, 2)
+            );
+            rejected.push(Rejected {
+                ring: Some(g),
+                x_px: x0,
+                y_px: y0,
+                reason: why,
+            });
         } else {
             let elite = c.elite && g.score >= p.seed_ncc;
             accepted.push((g, elite));
@@ -673,7 +802,10 @@ fn finalize(
     let mut kept: Vec<(Detection, bool)> = vec![];
     for (g, e) in accepted {
         let rg = rad(&g);
-        if kept.iter().any(|(k, _)| (k.x_px - g.x_px).hypot(k.y_px - g.y_px) < 0.8 * (rg + rad(k))) {
+        if kept
+            .iter()
+            .any(|(k, _)| (k.x_px - g.x_px).hypot(k.y_px - g.y_px) < 0.8 * (rg + rad(k)))
+        {
             rejected.push(rej(&g, "重複".into()));
             continue;
         }
@@ -690,7 +822,8 @@ fn finalize(
                     .filter(|&j| {
                         j != i
                             && rr[j] < 0.7 * rr[i]
-                            && (kept[j].0.x_px - gi.x_px).hypot(kept[j].0.y_px - gi.y_px) < rr[i] + 0.9 * rr[j]
+                            && (kept[j].0.x_px - gi.x_px).hypot(kept[j].0.y_px - gi.y_px)
+                                < rr[i] + 0.9 * rr[j]
                     })
                     .count()
                     >= 3
@@ -709,22 +842,33 @@ fn finalize(
 
     let mut h_ref = h_ref;
     if h_ref.is_none() && kept.len() >= 5 {
-        h_ref = Some(median(&kept.iter().map(|(g, _)| g.rim_height_nm).collect::<Vec<_>>()));
+        h_ref = Some(median(
+            &kept
+                .iter()
+                .map(|(g, _)| g.rim_height_nm)
+                .collect::<Vec<_>>(),
+        ));
     }
     let (hmin, hmax) = height_bounds(p, h_ref);
     if let Some(hmin) = hmin {
         let msg = format!("リムが低すぎる (< {} nm、雑音とみなす)", fmt_g(hmin, 3));
-        let (keep, low): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(g, _)| g.rim_height_nm >= hmin);
+        let (keep, low): (Vec<_>, Vec<_>) =
+            kept.into_iter().partition(|(g, _)| g.rim_height_nm >= hmin);
         rejected.extend(low.iter().map(|(g, _)| rej(g, msg.clone())));
         kept = keep;
     }
     if let Some(hmax) = hmax {
         let msg = format!("リムが高すぎる (> {} nm、凝集塊とみなす)", fmt_g(hmax, 3));
-        let (keep, high): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(g, _)| g.rim_height_nm <= hmax);
+        let (keep, high): (Vec<_>, Vec<_>) =
+            kept.into_iter().partition(|(g, _)| g.rim_height_nm <= hmax);
         rejected.extend(high.iter().map(|(g, _)| rej(g, msg.clone())));
         kept = keep;
     }
-    let elite = kept.iter().filter(|(_, e)| *e).map(|(g, _)| g.clone()).collect();
+    let elite = kept
+        .iter()
+        .filter(|(_, e)| *e)
+        .map(|(g, _)| g.clone())
+        .collect();
     (kept.into_iter().map(|(g, _)| g).collect(), rejected, elite)
 }
 
@@ -751,7 +895,16 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> DResult
     let r_min = (p.d_min_nm / 2.0 / nm_per_px).max(1.0);
     let r_max = (p.d_max_nm / 2.0 / nm_per_px).max(r_min);
     let coef = Spline::from_filtered(zs, Mode::Nearest);
-    let ctx = Ctx { zs, coef: &coef, sigma, nm_per_px, p, r_min, r_max, radii: radii(r_min, r_max, p.scale_step) };
+    let ctx = Ctx {
+        zs,
+        coef: &coef,
+        sigma,
+        nm_per_px,
+        p,
+        r_min,
+        r_max,
+        radii: radii(r_min, r_max, p.scale_step),
+    };
     if p.ncc_fdr > 0.0 {
         warnings.push(format!(
             "ncc_fdr = {} (囮による閾値) はこの移植では未実装: 閾値は ncc_min = {} のまま",
@@ -762,27 +915,48 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> DResult
     // iteration 0: generic template, seeds chosen with the strict conditions
     let mut templates = vec![generic_template()];
     let mut thr = p.seed_ncc;
-    let (mut kept, mut rejected, mut elite) = finalize(ctx.run(&templates, thr, true), thr, p, nm_per_px, None, None);
+    let (mut kept, mut rejected, mut elite) = finalize(
+        ctx.run(&templates, thr, true),
+        thr,
+        p,
+        nm_per_px,
+        None,
+        None,
+    );
     let mut learned_any = false;
     let (mut h_ref, mut dip_ref): (Option<f64>, Option<f64>) = (None, None);
     for it in 0..p.n_iter {
         let mut src: Vec<&Detection> = elite.iter().filter(|g| !g.at_edge).collect();
         src.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
-        let rings_px: Vec<(f64, f64, f64)> =
-            src.iter().map(|g| (g.x_px, g.y_px, g.d_center_nm / 2.0 / nm_per_px)).collect();
+        let rings_px: Vec<(f64, f64, f64)> = src
+            .iter()
+            .map(|g| (g.x_px, g.y_px, g.d_center_nm / 2.0 / nm_per_px))
+            .collect();
         let new = learn_templates(&coef, &rings_px, p);
         if !new.is_empty() {
             templates = new;
             learned_any = true;
-            h_ref = Some(median(&src.iter().map(|g| g.rim_height_nm).collect::<Vec<_>>()));
+            h_ref = Some(median(
+                &src.iter().map(|g| g.rim_height_nm).collect::<Vec<_>>(),
+            ));
             dip_ref = Some(median(&src.iter().map(|g| g.dip_nm).collect::<Vec<_>>()));
         } else if it == 0 {
-            warnings.push(format!("種が {} 個しかない: テンプレートを学べず、一般形のトーラスで検出した", src.len()));
+            warnings.push(format!(
+                "種が {} 個しかない: テンプレートを学べず、一般形のトーラスで検出した",
+                src.len()
+            ));
         }
         let last = it == p.n_iter - 1;
         if !last {
             // intermediate iterations only collect the elite for the next template: keep the threshold
-            let (k, r, new_elite) = finalize(ctx.run(&templates, p.seed_ncc, false), p.seed_ncc, p, nm_per_px, h_ref, None);
+            let (k, r, new_elite) = finalize(
+                ctx.run(&templates, p.seed_ncc, false),
+                p.seed_ncc,
+                p,
+                nm_per_px,
+                h_ref,
+                None,
+            );
             kept = k;
             rejected = r;
             if new_elite.len() >= p.min_seeds {
@@ -792,7 +966,14 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> DResult
         }
         if !learned_any {
             // no template learned: do not lower the threshold (the generic shape is prone to false positives)
-            let (k, r, _) = finalize(ctx.run(&templates, p.seed_ncc, false), p.seed_ncc, p, nm_per_px, h_ref, None);
+            let (k, r, _) = finalize(
+                ctx.run(&templates, p.seed_ncc, false),
+                p.seed_ncc,
+                p,
+                nm_per_px,
+                h_ref,
+                None,
+            );
             kept = k;
             rejected = r;
             thr = p.seed_ncc;
@@ -814,7 +995,9 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> DResult
     if !kept.is_empty() {
         let med_px = median(&kept.iter().map(|g| g.d_center_nm).collect::<Vec<_>>()) / nm_per_px;
         if med_px < 4.0 {
-            warnings.push(format!("リムの直径が {med_px:.1} px しかない: 画素が粗く直径の誤差が大きい"));
+            warnings.push(format!(
+                "リムの直径が {med_px:.1} px しかない: 画素が粗く直径の誤差が大きい"
+            ));
         }
     }
     if learned_any && templates.len() > 1 {
@@ -826,7 +1009,12 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> DResult
     }
     kept.sort_by(|a, b| (a.y_px, a.x_px).partial_cmp(&(b.y_px, b.x_px)).unwrap());
     DResult {
-        result: MethodResult { rings: kept, rejected, sigma_nm: sigma, warnings },
+        result: MethodResult {
+            rings: kept,
+            rejected,
+            sigma_nm: sigma,
+            warnings,
+        },
         templates: if learned_any { templates } else { vec![] },
         ncc_threshold: thr,
     }
@@ -854,7 +1042,9 @@ mod tests {
 
     #[test]
     fn kmeans_separates_two_blobs() {
-        let x: Vec<Vec<f64>> = (0..20).map(|i| vec![if i < 10 { 0.0 } else { 5.0 } + 0.01 * i as f64]).collect();
+        let x: Vec<Vec<f64>> = (0..20)
+            .map(|i| vec![if i < 10 { 0.0 } else { 5.0 } + 0.01 * i as f64])
+            .collect();
         let (lab, _) = kmeans(&x, 2, 0, 5);
         assert!(lab[..10].iter().all(|&l| l == lab[0]) && lab[10..].iter().all(|&l| l == lab[10]));
         assert_ne!(lab[0], lab[10]);

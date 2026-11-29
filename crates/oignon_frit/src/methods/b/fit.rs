@@ -31,7 +31,14 @@ pub struct Fit {
 pub type Neighbour = (f64, f64, f64, f64);
 
 /// `_patch`: pixels (nm) of `flat` within `rad` of (cx, cy).
-fn patch(flat: &Grid, cx: f64, cy: f64, rad: f64, sx: f64, sy: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+fn patch(
+    flat: &Grid,
+    cx: f64,
+    cy: f64,
+    rad: f64,
+    sx: f64,
+    sy: f64,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let (cols, rows) = (flat.w as i64, flat.h as i64);
     let c0 = 0i64.max(((cx - rad) / sx).floor() as i64);
     let c1 = cols.min(((cx + rad) / sx).ceil() as i64 + 1);
@@ -73,7 +80,11 @@ pub fn fit_torus(
     let rad = r0 + (2.5 * w0).max(0.4 * r0).max(1.5 * px) + 0.5 * px;
     let (mut x, mut y, mut z) = patch(flat, cx, cy, rad, sx, sy);
     if !neighbours.is_empty() {
-        let own: Vec<f64> = x.iter().zip(&y).map(|(&a, &b)| ((a - cx).hypot(b - cy) - r0).abs()).collect();
+        let own: Vec<f64> = x
+            .iter()
+            .zip(&y)
+            .map(|(&a, &b)| ((a - cx).hypot(b - cy) - r0).abs())
+            .collect();
         let mut keep = vec![true; x.len()];
         for &(ncx, ncy, nr, nw) in neighbours {
             for i in 0..x.len() {
@@ -84,7 +95,13 @@ pub fn fit_torus(
                 keep[i] = keep[i] && !(near || inside);
             }
         }
-        let sel = |v: Vec<f64>| v.into_iter().zip(&keep).filter(|(_, &k)| k).map(|(a, _)| a).collect::<Vec<_>>();
+        let sel = |v: Vec<f64>| {
+            v.into_iter()
+                .zip(&keep)
+                .filter(|(_, &k)| k)
+                .map(|(a, _)| a)
+                .collect::<Vec<_>>()
+        };
         x = sel(x);
         y = sel(y);
         z = sel(z);
@@ -96,8 +113,17 @@ pub fn fit_torus(
     let yr: Vec<f64> = y.iter().map(|v| v - cy).collect();
     let base = percentile(&z, 20.0);
     let lim = w0.max(px);
-    let rim: Vec<f64> = (0..z.len()).filter(|&i| (xr[i].hypot(yr[i]) - r0).abs() <= lim).map(|i| z[i]).collect();
-    let h0 = (if rim.is_empty() { 0.0 } else { percentile(&rim, 75.0) - base }).max(3.0 * sigma).max(1e-3);
+    let rim: Vec<f64> = (0..z.len())
+        .filter(|&i| (xr[i].hypot(yr[i]) - r0).abs() <= lim)
+        .map(|i| z[i])
+        .collect();
+    let h0 = (if rim.is_empty() {
+        0.0
+    } else {
+        percentile(&rim, 75.0) - base
+    })
+    .max(3.0 * sigma)
+    .max(1e-3);
     let dr = (1.5 * px).max(0.3 * r0);
     let r_lo = (0.4 * p.d_min_nm / 2.0).max(r0 - dr);
     let r_hi = (1.3 * p.d_max_nm / 2.0).min(r0 + dr).max(r_lo * 1.1);
@@ -107,10 +133,30 @@ pub fn fit_torus(
     let dc = 0.5 * r0c + px;
     let inf = f64::INFINITY;
     let p0 = [base, 0.0, 0.0, h0, 0.0, 0.0, r0c, w0c, 0.0, 0.0, 0.0];
-    let lo = vec![-inf, -inf, -inf, 0.0, -dc, -dc, r_lo, w_lo, -MOD_MAX, -MOD_MAX, KAPPA_LO];
-    let hi = vec![inf, inf, inf, 50f64.max(20.0 * h0), dc, dc, r_hi, w_hi, MOD_MAX, MOD_MAX, KAPPA_HI];
+    let lo = vec![
+        -inf, -inf, -inf, 0.0, -dc, -dc, r_lo, w_lo, -MOD_MAX, -MOD_MAX, KAPPA_LO,
+    ];
+    let hi = vec![
+        inf,
+        inf,
+        inf,
+        50f64.max(20.0 * h0),
+        dc,
+        dc,
+        r_hi,
+        w_hi,
+        MOD_MAX,
+        MOD_MAX,
+        KAPPA_HI,
+    ];
     let fs = (2.0 * sigma).max(1e-3);
-    let fun = |q: &[f64]| -> Vec<f64> { torus(q, &xr, &yr).iter().zip(&z).map(|(m, d)| m - d).collect() };
+    let fun = |q: &[f64]| -> Vec<f64> {
+        torus(q, &xr, &yr)
+            .iter()
+            .zip(&z)
+            .map(|(m, d)| m - d)
+            .collect()
+    };
     let jac = |q: &[f64]| torus_jac(q, &xr, &yr);
     let qv: Vec<f64> = if exact {
         let opts = LsqOptions {
@@ -139,7 +185,9 @@ pub fn fit_torus(
     q.copy_from_slice(&qv);
     let model = torus(&q, &xr, &yr);
     let lim = q[6] + (2.0 * q[7]).max(px);
-    let core: Vec<bool> = (0..xr.len()).map(|i| (xr[i] - q[4]).hypot(yr[i] - q[5]) <= lim).collect();
+    let core: Vec<bool> = (0..xr.len())
+        .map(|i| (xr[i] - q[4]).hypot(yr[i] - q[5]) <= lim)
+        .collect();
     let n = core.iter().filter(|&&c| c).count();
     if n < 8 {
         return Err("芯の画素が足りない".into());
@@ -154,7 +202,10 @@ pub fn fit_torus(
         }
     }
     let zm = zsum / n as f64;
-    let sst: f64 = (0..z.len()).filter(|&i| core[i]).map(|i| (z[i] - zm).powi(2)).sum();
+    let sst: f64 = (0..z.len())
+        .filter(|&i| core[i])
+        .map(|i| (z[i] - zm).powi(2))
+        .sum();
     // standard error of R: cov = s²·(JᵀJ)⁺
     let j = torus_jac(&q, &xr, &yr);
     let jtj = j.transpose() * &j;
@@ -169,7 +220,17 @@ pub fn fit_torus(
     q[4] += cx;
     q[5] += cy;
     q[0] -= q[1] * cx + q[2] * cy;
-    Ok(Fit { p: q, r_err, ssr, sst, n, x, y, z, core })
+    Ok(Fit {
+        p: q,
+        r_err,
+        ssr,
+        sst,
+        n,
+        x,
+        y,
+        z,
+        core,
+    })
 }
 
 /// `_fit_blob(f, sigma)`: SSR (core pixels) of a solid Gaussian particle fitted to the same patch.
@@ -179,15 +240,51 @@ pub fn fit_blob(f: &Fit, sigma: f64) -> f64 {
     let yr: Vec<f64> = f.y.iter().map(|v| v - cy).collect();
     let s0 = (r * 0.7 + w).max(w);
     let inf = f64::INFINITY;
-    let lo = [-inf, -inf, -inf, 0.0, -r - w, -r - w, 0.3 * w, -MOD_MAX, -MOD_MAX];
-    let hi = [inf, inf, inf, inf, r + w, r + w, 3.0 * (r + w), MOD_MAX, MOD_MAX];
-    let mut p0 = [percentile(&f.z, 20.0), bx, by, h.max(1e-3), 0.0, 0.0, s0, 0.0, 0.0];
+    let lo = [
+        -inf,
+        -inf,
+        -inf,
+        0.0,
+        -r - w,
+        -r - w,
+        0.3 * w,
+        -MOD_MAX,
+        -MOD_MAX,
+    ];
+    let hi = [
+        inf,
+        inf,
+        inf,
+        inf,
+        r + w,
+        r + w,
+        3.0 * (r + w),
+        MOD_MAX,
+        MOD_MAX,
+    ];
+    let mut p0 = [
+        percentile(&f.z, 20.0),
+        bx,
+        by,
+        h.max(1e-3),
+        0.0,
+        0.0,
+        s0,
+        0.0,
+        0.0,
+    ];
     for i in 0..9 {
         p0[i] = p0[i].max(lo[i] + 1e-9).min(hi[i] - 1e-9);
     }
     let z = &f.z;
     let res = robust_lm(
-        |q: &[f64]| blob(q, &xr, &yr).iter().zip(z).map(|(m, d)| m - d).collect(),
+        |q: &[f64]| {
+            blob(q, &xr, &yr)
+                .iter()
+                .zip(z)
+                .map(|(m, d)| m - d)
+                .collect()
+        },
         |q: &[f64]| blob_jac(q, &xr, &yr),
         &p0,
         &lo,
@@ -197,20 +294,51 @@ pub fn fit_blob(f: &Fit, sigma: f64) -> f64 {
         1e-4,
     );
     let m = blob(&res.x, &xr, &yr);
-    (0..z.len()).filter(|&i| f.core[i]).map(|i| (m[i] - z[i]).powi(2)).sum()
+    (0..z.len())
+        .filter(|&i| f.core[i])
+        .map(|i| (m[i] - z[i]).powi(2))
+        .sum()
 }
 
 /// `_fit_ellipse(f, sigma)` → (axis ratio, major-axis angle in degrees).
 pub fn fit_ellipse(f: &Fit, sigma: f64) -> (f64, f64) {
-    let (b0, bx, by, h, cx, cy, r, w, ma, mb) = (f.p[0], f.p[1], f.p[2], f.p[3], f.p[4], f.p[5], f.p[6], f.p[7], f.p[8], f.p[9]);
+    let (b0, bx, by, h, cx, cy, r, w, ma, mb) = (
+        f.p[0], f.p[1], f.p[2], f.p[3], f.p[4], f.p[5], f.p[6], f.p[7], f.p[8], f.p[9],
+    );
     let xr: Vec<f64> = f.x.iter().map(|v| v - cx).collect();
     let yr: Vec<f64> = f.y.iter().map(|v| v - cy).collect();
     let b0r = b0 + bx * cx + by * cy;
     let th0 = std::f64::consts::PI / 8.0;
     let pi = std::f64::consts::PI;
     let inf = f64::INFINITY;
-    let lo = vec![-inf, -inf, -inf, 0.0, -r / 2.0, -r / 2.0, 0.5 * r, 0.5 * w, -0.5, -pi, -MOD_MAX, -MOD_MAX];
-    let hi = vec![inf, inf, inf, inf, r / 2.0, r / 2.0, 1.5 * r, 2.0 * w, 0.5, pi, MOD_MAX, MOD_MAX];
+    let lo = vec![
+        -inf,
+        -inf,
+        -inf,
+        0.0,
+        -r / 2.0,
+        -r / 2.0,
+        0.5 * r,
+        0.5 * w,
+        -0.5,
+        -pi,
+        -MOD_MAX,
+        -MOD_MAX,
+    ];
+    let hi = vec![
+        inf,
+        inf,
+        inf,
+        inf,
+        r / 2.0,
+        r / 2.0,
+        1.5 * r,
+        2.0 * w,
+        0.5,
+        pi,
+        MOD_MAX,
+        MOD_MAX,
+    ];
     let mut p0 = [b0r, bx, by, h, 0.0, 0.0, r, w, 0.05, th0, ma, mb];
     for i in 0..12 {
         p0[i] = p0[i].max(lo[i] + 1e-9).min(hi[i] - 1e-9);
@@ -228,7 +356,13 @@ pub fn fit_ellipse(f: &Fit, sigma: f64) -> (f64, f64) {
         ..Default::default()
     };
     let res = least_squares(
-        |q: &[f64]| ellipse(q, &xr, &yr).iter().zip(z).map(|(m, d)| m - d).collect(),
+        |q: &[f64]| {
+            ellipse(q, &xr, &yr)
+                .iter()
+                .zip(z)
+                .map(|(m, d)| m - d)
+                .collect()
+        },
         |q: &[f64]| ellipse_jac(q, &xr, &yr),
         &p0,
         &opts,
@@ -246,7 +380,9 @@ pub fn fit_ellipse(f: &Fit, sigma: f64) -> (f64, f64) {
 /// `_completeness(f, ridge_bin, sx, sy, n_sec)`: fraction of angular sectors with rim support (a ridge pixel
 /// on the circle R ± max(w, 0.75 px), and a mean height on R ± max(w/2, 0.71 px) above h·max(m(φ), 0.4)/2).
 pub fn completeness(f: &Fit, ridge_bin: &Mask, sx: f64, sy: f64, n_sec: usize) -> f64 {
-    let (b0, bx, by, h, cx, cy, r, w, ma, mb) = (f.p[0], f.p[1], f.p[2], f.p[3], f.p[4], f.p[5], f.p[6], f.p[7], f.p[8], f.p[9]);
+    let (b0, bx, by, h, cx, cy, r, w, ma, mb) = (
+        f.p[0], f.p[1], f.p[2], f.p[3], f.p[4], f.p[5], f.p[6], f.p[7], f.p[8], f.p[9],
+    );
     let px = (sx * sy).sqrt();
     let tol = w.max(0.75 * px);
     let tol2 = (0.5 * w).max(0.71 * px);
@@ -286,7 +422,11 @@ pub fn completeness(f: &Fit, ridge_bin: &Mask, sx: f64, sy: f64, n_sec: usize) -
     let mut ok = 0;
     let mut total = 0;
     for s in 0..n_sec {
-        let mean = if cnt[s] > 0 { sm[s] / cnt[s] as f64 } else { f64::NEG_INFINITY };
+        let mean = if cnt[s] > 0 {
+            sm[s] / cnt[s] as f64
+        } else {
+            f64::NEG_INFINITY
+        };
         let phi = (s as f64 + 0.5) * width;
         let hm = h * (1.0 + ma * phi.cos() + mb * phi.sin()).max(0.4);
         if in_image[s] {

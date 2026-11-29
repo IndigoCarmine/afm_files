@@ -5,7 +5,9 @@ use oignon_frit::Grid;
 use std::path::{Path, PathBuf};
 
 pub fn dir(sub: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(sub)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(sub)
 }
 
 /// Read a float64 .npy as (shape, data).
@@ -25,13 +27,19 @@ pub fn grid(path: &Path) -> Grid {
 
 pub fn max_abs_diff(a: &[f64], b: &[f64]) -> f64 {
     assert_eq!(a.len(), b.len());
-    a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max)
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
 }
 
 pub fn assert_close(name: &str, got: &[f64], want: &[f64], tol: f64) {
     let scale = want.iter().map(|v| v.abs()).fold(1e-12, f64::max);
     let d = max_abs_diff(got, want);
-    assert!(d <= tol * scale, "{name}: max |diff| = {d:e} (scale {scale:e}, tol {tol:e})");
+    assert!(
+        d <= tol * scale,
+        "{name}: max |diff| = {d:e} (scale {scale:e}, tol {tol:e})"
+    );
 }
 
 /// A ring as (x_px, y_px, d_center_nm).
@@ -40,12 +48,17 @@ pub type Xyd = (f64, f64, f64);
 /// Fixture directory of a case ("sim", or a .spm stem); `None` (and a note on stderr) when it was not generated.
 /// The git-ignored fixtures live in the main checkout; set `OIGNON_FIXTURES` to use them from a worktree.
 pub fn case(name: &str) -> Option<PathBuf> {
-    let base = std::env::var_os("OIGNON_FIXTURES").map(PathBuf::from).unwrap_or_else(|| dir("fixtures"));
+    let base = std::env::var_os("OIGNON_FIXTURES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dir("fixtures"));
     let d = base.join(name);
     if d.join("meta.json").exists() {
         Some(d)
     } else {
-        eprintln!("skipping: fixture {} missing (run tools/make_fixtures.py)", d.display());
+        eprintln!(
+            "skipping: fixture {} missing (run tools/make_fixtures.py)",
+            d.display()
+        );
         None
     }
 }
@@ -62,7 +75,13 @@ pub fn method_rings(case_dir: &Path, method: &str) -> (Vec<Xyd>, f64) {
         .as_array()
         .unwrap()
         .iter()
-        .map(|g| (g["x_px"].as_f64().unwrap(), g["y_px"].as_f64().unwrap(), g["d_center_nm"].as_f64().unwrap()))
+        .map(|g| {
+            (
+                g["x_px"].as_f64().unwrap(),
+                g["y_px"].as_f64().unwrap(),
+                g["d_center_nm"].as_f64().unwrap(),
+            )
+        })
         .collect();
     (rings, m["sigma_nm"].as_f64().unwrap())
 }

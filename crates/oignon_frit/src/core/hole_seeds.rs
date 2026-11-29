@@ -28,7 +28,11 @@ pub fn hole_seeds(zs: &Grid, h: f64, max_area: f64, r_min: f64) -> (Vec<Seed>, L
         let w = 2 * round_half_even(r_min) as usize + 1;
         let mf = minimum_filter(&zb, w, Mode::Nearest);
         let near = binary_dilation(&mins, &square3_offsets(), 2);
-        let loc = Mask { w: zs.w, h: zs.h, data: zb.data.iter().zip(&mf.data).map(|(a, b)| a == b).collect() };
+        let loc = Mask {
+            w: zs.w,
+            h: zs.h,
+            data: zb.data.iter().zip(&mf.data).map(|(a, b)| a == b).collect(),
+        };
         mins = mins.or(&loc.and(&near.not()));
     }
     let (markers, n) = label(&mins, true);
@@ -64,7 +68,12 @@ pub fn hole_seeds(zs: &Grid, h: f64, max_area: f64, r_min: f64) -> (Vec<Seed>, L
                 }
             }
         }
-        seeds.push(Seed { label: k, x: sx / sw, y: sy / sw, area });
+        seeds.push(Seed {
+            label: k,
+            x: sx / sw,
+            y: sy / sw,
+            area,
+        });
     }
     (seeds, labels)
 }

@@ -30,7 +30,13 @@ struct Plan {
     ih: Arc<dyn Fft<f64>>,
 }
 
-fn fft2(buf: &mut [Complex64], w: usize, h: usize, rows: &Arc<dyn Fft<f64>>, cols: &Arc<dyn Fft<f64>>) {
+fn fft2(
+    buf: &mut [Complex64],
+    w: usize,
+    h: usize,
+    rows: &Arc<dyn Fft<f64>>,
+    cols: &Arc<dyn Fft<f64>>,
+) {
     for r in buf.chunks_exact_mut(w) {
         rows.process(r);
     }
@@ -74,12 +80,22 @@ impl Convolver {
             }
         }
         fft2(&mut spec, n_w, n_h, &plan.fw, &plan.fh);
-        Self { img_w: img.w, img_h: img.h, n_w, n_h, spec, plan }
+        Self {
+            img_w: img.w,
+            img_h: img.h,
+            n_w,
+            n_h,
+            spec,
+            plan,
+        }
     }
 
     /// Full linear convolution, returned as the padded buffer (real part).
     fn full(&self, k: &Grid) -> Vec<f64> {
-        assert!(k.w + self.img_w - 1 <= self.n_w && k.h + self.img_h - 1 <= self.n_h, "kernel too large");
+        assert!(
+            k.w + self.img_w - 1 <= self.n_w && k.h + self.img_h - 1 <= self.n_h,
+            "kernel too large"
+        );
         let (n_w, n_h) = (self.n_w, self.n_h);
         let mut buf = vec![Complex64::new(0.0, 0.0); n_w * n_h];
         for y in 0..k.h {
@@ -100,7 +116,9 @@ impl Convolver {
     pub fn same(&self, k: &Grid) -> Grid {
         let full = self.full(k);
         let (sx, sy) = ((k.w - 1) / 2, (k.h - 1) / 2);
-        Grid::from_fn(self.img_w, self.img_h, |x, y| full[(y + sy) * self.n_w + x + sx])
+        Grid::from_fn(self.img_w, self.img_h, |x, y| {
+            full[(y + sy) * self.n_w + x + sx]
+        })
     }
 
     /// `fftconvolve(img, k, mode="valid")`.

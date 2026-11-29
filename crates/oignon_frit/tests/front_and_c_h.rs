@@ -13,11 +13,19 @@ use std::time::Instant;
 
 fn channels(case_dir: &Path) -> (Vec<Channel>, (f64, f64)) {
     let m = meta(case_dir);
-    let labels: Vec<String> = m["labels"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    let labels: Vec<String> = m["labels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
     let chans = labels
         .iter()
         .enumerate()
-        .map(|(k, l)| Channel { label: l.clone(), image: grid(&case_dir.join(format!("ch{k}.npy"))) })
+        .map(|(k, l)| Channel {
+            label: l.clone(),
+            image: grid(&case_dir.join(format!("ch{k}.npy"))),
+        })
         .collect();
     let nm = m["nm_per_px"].as_array().unwrap();
     (chans, (nm[0].as_f64().unwrap(), nm[1].as_f64().unwrap()))
@@ -27,7 +35,11 @@ fn run_front(case_dir: &Path) -> Front {
     let (chans, nm) = channels(case_dir);
     let t = Instant::now();
     let fr = front::prepare(&chans, nm, &FrontParams::default()).unwrap();
-    eprintln!("[{}] front end: {:.3} s", case_dir.display(), t.elapsed().as_secs_f64());
+    eprintln!(
+        "[{}] front end: {:.3} s",
+        case_dir.display(),
+        t.elapsed().as_secs_f64()
+    );
     fr
 }
 
@@ -47,7 +59,12 @@ fn check_front(name: &str) {
     let mf = &m["front"];
     eprintln!("[{name}] warnings {:?}", fr.warnings);
     let mut worst: f64 = 0.0;
-    for (key, g) in [("fused", &fr.fused), ("zs", &fr.zs), ("gx", &fr.gx), ("gx_h", &fr.gx_h)] {
+    for (key, g) in [
+        ("fused", &fr.fused),
+        ("zs", &fr.zs),
+        ("gx", &fr.gx),
+        ("gx_h", &fr.gx_h),
+    ] {
         worst = worst.max(rel_diff(key, g, &grid(&dir.join(format!("{key}.npy")))));
     }
     for (d, g) in &fr.aligned {
@@ -68,36 +85,79 @@ fn check_front(name: &str) {
         assert!(d < 1e-6, "xshift differs by {d} px");
     }
     let want_mask = grid(&dir.join("scar_mask.npy"));
-    let n_diff = fr.mask.data.iter().zip(&want_mask.data).filter(|(a, b)| **a != (**b > 0.5)).count();
-    eprintln!("  scar mask: {} px (reference {}), {} differ", fr.mask.count(), want_mask.data.iter().filter(|v| **v > 0.5).count(), n_diff);
+    let n_diff = fr
+        .mask
+        .data
+        .iter()
+        .zip(&want_mask.data)
+        .filter(|(a, b)| **a != (**b > 0.5))
+        .count();
+    eprintln!(
+        "  scar mask: {} px (reference {}), {} differ",
+        fr.mask.count(),
+        want_mask.data.iter().filter(|v| **v > 0.5).count(),
+        n_diff
+    );
     assert_eq!(n_diff, 0, "scar mask differs");
 
     let sigma = mf["sigma"].as_f64().unwrap();
     let ratio = mf["sigma_ratio"].as_f64().unwrap();
-    eprintln!("  sigma {:.6e} (ref {:.6e}), sigma_ratio {:.6} (ref {:.6}), s_px {} (ref {})", fr.sigma, sigma, fr.sigma_ratio, ratio, fr.s_px, mf["s_px"]);
+    eprintln!(
+        "  sigma {:.6e} (ref {:.6e}), sigma_ratio {:.6} (ref {:.6}), s_px {} (ref {})",
+        fr.sigma, sigma, fr.sigma_ratio, ratio, fr.s_px, mf["s_px"]
+    );
     eprintln!("  info {:?}", fr.info);
     eprintln!("  ref info {}", mf["info"]);
-    assert!((fr.sigma / sigma - 1.0).abs() < 0.01, "sigma {} vs {}", fr.sigma, sigma);
-    assert!((fr.sigma_ratio / ratio - 1.0).abs() < 0.01, "sigma_ratio {} vs {}", fr.sigma_ratio, ratio);
+    assert!(
+        (fr.sigma / sigma - 1.0).abs() < 0.01,
+        "sigma {} vs {}",
+        fr.sigma,
+        sigma
+    );
+    assert!(
+        (fr.sigma_ratio / ratio - 1.0).abs() < 0.01,
+        "sigma_ratio {} vs {}",
+        fr.sigma_ratio,
+        ratio
+    );
     assert!((fr.nm_per_px - mf["nm_per_px"].as_f64().unwrap()).abs() < 1e-12);
     let dirs: Vec<&str> = fr.dirs.iter().map(|d| d.name()).collect();
-    let mut want_dirs: Vec<&str> = mf["dirs"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    let mut want_dirs: Vec<&str> = mf["dirs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
     want_dirs.sort_by_key(|s| if *s == "trace" { 0 } else { 1 });
     assert_eq!(dirs, want_dirs);
     let errs: Vec<&str> = fr.errors_aligned.iter().map(|(d, _)| d.name()).collect();
-    let want_errs: Vec<&str> = mf["errors"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    let want_errs: Vec<&str> = mf["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
     assert_eq!(errs, want_errs);
-    assert!(worst <= 1e-6, "front end differs: worst relative diff {worst:e}");
+    assert!(
+        worst <= 1e-6,
+        "front end differs: worst relative diff {worst:e}"
+    );
 }
 
 fn xyd(rings: &[oignon_frit::Detection]) -> Vec<Xyd> {
-    rings.iter().map(|g| (g.x_px, g.y_px, g.d_center_nm)).collect()
+    rings
+        .iter()
+        .map(|g| (g.x_px, g.y_px, g.d_center_nm))
+        .collect()
 }
 
 /// Rings of `got` that coincide with a reference ring (centre within 1e-6 px, diameter within 1e-9 relative).
 fn n_identical(got: &[Xyd], want: &[Xyd]) -> usize {
     got.iter()
-        .filter(|g| want.iter().any(|w| (g.0 - w.0).hypot(g.1 - w.1) < 1e-6 && (g.2 / w.2 - 1.0).abs() < 1e-9))
+        .filter(|g| {
+            want.iter()
+                .any(|w| (g.0 - w.0).hypot(g.1 - w.1) < 1e-6 && (g.2 / w.2 - 1.0).abs() < 1e-9)
+        })
         .count()
 }
 
@@ -109,7 +169,9 @@ fn check_agreement(name: &str, method: &str, got: &[Xyd], sigma: f64, dir: &Path
         n_identical(got, &want)
     );
     if std::env::var_os("OIGNON_DEBUG").is_some() {
-        let same = |g: &Xyd, w: &Xyd| (g.0 - w.0).hypot(g.1 - w.1) < 1e-6 && (g.2 / w.2 - 1.0).abs() < 1e-9;
+        let same = |g: &Xyd, w: &Xyd| {
+            (g.0 - w.0).hypot(g.1 - w.1) < 1e-6 && (g.2 / w.2 - 1.0).abs() < 1e-9
+        };
         for g in got.iter().filter(|g| !want.iter().any(|w| same(g, w))) {
             eprintln!("    only ours: {g:?}");
         }
@@ -118,7 +180,10 @@ fn check_agreement(name: &str, method: &str, got: &[Xyd], sigma: f64, dir: &Path
         }
     }
     assert!((sigma / want_sigma - 1.0).abs() < 0.01, "{method} sigma");
-    assert!(a.recall >= 0.9 && a.precision >= 0.9, "{method} recall/precision {a:?}");
+    assert!(
+        a.recall >= 0.9 && a.precision >= 0.9,
+        "{method} recall/precision {a:?}"
+    );
     assert!(a.center_px < 0.3, "{method} centre {a:?}");
     assert!(a.d_rel < 0.02, "{method} diameter {a:?}");
 }
@@ -128,17 +193,36 @@ fn run_c(name: &str, what: &str, fused: &Grid, ratio: f64, nm: f64, dir: &Path) 
     let t = Instant::now();
     let (zs, s) = c::preprocess(fused, nm, &p);
     let r = c::detect(&zs, s * ratio, nm, &p);
-    eprintln!("[{name}] C ({what}): {:.3} s, {} rings, {} rejected", t.elapsed().as_secs_f64(), r.rings.len(), r.rejected.len());
+    eprintln!(
+        "[{name}] C ({what}): {:.3} s, {} rings, {} rejected",
+        t.elapsed().as_secs_f64(),
+        r.rings.len(),
+        r.rejected.len()
+    );
     check_agreement(name, "C", &xyd(&r.rings), r.sigma_nm, dir, nm);
 }
 
 fn check_c(name: &str) {
     let Some(dir) = case(name) else { return };
     let fr = run_front(&dir);
-    run_c(name, "own front end", &fr.fused, fr.sigma_ratio, fr.nm_per_px, &dir);
+    run_c(
+        name,
+        "own front end",
+        &fr.fused,
+        fr.sigma_ratio,
+        fr.nm_per_px,
+        &dir,
+    );
     // the same on the reference fused image: separates the detector from ~1e-14 front-end differences
     let ratio = meta(&dir)["front"]["sigma_ratio"].as_f64().unwrap();
-    run_c(name, "reference fused", &grid(&dir.join("fused.npy")), ratio, fr.nm_per_px, &dir);
+    run_c(
+        name,
+        "reference fused",
+        &grid(&dir.join("fused.npy")),
+        ratio,
+        fr.nm_per_px,
+        &dir,
+    );
 }
 
 fn run_h(name: &str, what: &str, fr: &Front, dir: &Path) {
@@ -158,7 +242,8 @@ fn run_h(name: &str, what: &str, fr: &Front, dir: &Path) {
     let v = json(&dir.join("methods_fused.json"));
     let want = v["H"]["rings"].as_array().unwrap();
     let f = |w: &serde_json::Value, k: &str| w[k].as_f64();
-    let (mut n, mut d_ncc, mut d_ct, mut d_cr, mut d_od, mut d_cd) = (0, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut n, mut d_ncc, mut d_ct, mut d_cr, mut d_od, mut d_cd) =
+        (0, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let upd = |m: &mut f64, a: Option<f64>, b: Option<f64>| {
         if let (Some(a), Some(b)) = (a, b) {
             *m = m.max((a - b).abs());
@@ -168,14 +253,20 @@ fn run_h(name: &str, what: &str, fr: &Front, dir: &Path) {
         let Some(w) = want.iter().find(|w| {
             (f(w, "x_px").unwrap() - g.x_px).hypot(f(w, "y_px").unwrap() - g.y_px) < 1e-6
                 && (f(w, "d_center_nm").unwrap() - g.d_center_nm).abs() < 1e-9
-                && f(w, "d_outer_nm").zip(g.d_outer_nm).is_none_or(|(a, b)| (a - b).abs() < 1e-9)
+                && f(w, "d_outer_nm")
+                    .zip(g.d_outer_nm)
+                    .is_none_or(|(a, b)| (a - b).abs() < 1e-9)
         }) else {
             continue;
         };
         n += 1;
         upd(&mut d_ncc, f(w, "grad_ncc"), g.grad_ncc);
         upd(&mut d_ct, f(w, "contrast_trace_nm"), g.contrast_trace_nm);
-        upd(&mut d_cr, f(w, "contrast_retrace_nm"), g.contrast_retrace_nm);
+        upd(
+            &mut d_cr,
+            f(w, "contrast_retrace_nm"),
+            g.contrast_retrace_nm,
+        );
         upd(&mut d_od, f(w, "d_outer_deconv_nm"), g.d_outer_deconv_nm);
         upd(&mut d_cd, f(w, "d_center_deconv_nm"), g.d_center_deconv_nm);
     }
@@ -183,7 +274,10 @@ fn run_h(name: &str, what: &str, fr: &Front, dir: &Path) {
         "[{name}] H ({what}) fields on {n} identical rings: max |Δ| grad_ncc {d_ncc:.1e}, contrast_trace {d_ct:.1e} nm, \
          contrast_retrace {d_cr:.1e} nm, d_outer_deconv {d_od:.1e} nm, d_center_deconv {d_cd:.1e} nm"
     );
-    assert!(d_ncc < 1e-9 && d_ct < 1e-9 && d_cr < 1e-9, "H evidence fields differ");
+    assert!(
+        d_ncc < 1e-9 && d_ct < 1e-9 && d_cr < 1e-9,
+        "H evidence fields differ"
+    );
 }
 
 fn check_h(name: &str) {
@@ -255,5 +349,10 @@ fn lateral_sim() {
 
 #[test]
 fn lateral_spm() {
-    check_lateral("spre_1um_0_00000", 42.820006517760824, 1.4832681465581279, 4.757778501973425);
+    check_lateral(
+        "spre_1um_0_00000",
+        42.820006517760824,
+        1.4832681465581279,
+        4.757778501973425,
+    );
 }

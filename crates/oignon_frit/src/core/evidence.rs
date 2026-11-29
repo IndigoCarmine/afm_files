@@ -59,7 +59,10 @@ pub fn grad_ncc(g: &Grid, cx: f64, cy: f64, r: f64, w: f64) -> f64 {
 /// `_ring_contrast`; bilinear, mode nearest).
 pub fn ring_contrast(img: &Grid, cx: f64, cy: f64, r: f64) -> f64 {
     let th = linspace(0.0, std::f64::consts::TAU, 72, false);
-    let ann: f64 = th.iter().map(|t| linear_at(img, cx + r * t.cos(), cy + r * t.sin(), Mode::Nearest)).sum::<f64>()
+    let ann: f64 = th
+        .iter()
+        .map(|t| linear_at(img, cx + r * t.cos(), cy + r * t.sin(), Mode::Nearest))
+        .sum::<f64>()
         / th.len() as f64;
     let mut cen = 0.0;
     let mut n = 0usize;

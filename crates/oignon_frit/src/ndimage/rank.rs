@@ -3,7 +3,15 @@
 use crate::grid::{Grid, Mode};
 
 /// Sliding max (or min) over `[i - left, i + right]` of `src` extended by `mode` (Constant pads with `cval`).
-fn slide(src: &[f64], left: usize, right: usize, is_max: bool, mode: Mode, cval: f64, out: &mut [f64]) {
+fn slide(
+    src: &[f64],
+    left: usize,
+    right: usize,
+    is_max: bool,
+    mode: Mode,
+    cval: f64,
+    out: &mut [f64],
+) {
     let n = src.len();
     let len = n + left + right;
     let mut buf = Vec::with_capacity(len);
@@ -45,7 +53,10 @@ fn rows_slide(g: &Grid, left: usize, right: usize, is_max: bool, mode: Mode, cva
     let mut out = Grid::new(g.w, g.h);
     for y in 0..g.h {
         let w = g.w;
-        let (src, dst) = (&g.data[y * w..(y + 1) * w], &mut out.data[y * w..(y + 1) * w]);
+        let (src, dst) = (
+            &g.data[y * w..(y + 1) * w],
+            &mut out.data[y * w..(y + 1) * w],
+        );
         slide(src, left, right, is_max, mode, cval, dst);
     }
     out
@@ -101,13 +112,25 @@ pub fn rank_disk(g: &Grid, r: f64, is_max: bool, mode: Mode) -> Grid {
 }
 
 /// Max/min over a footprint given as horizontal chords (dy, half-width).
-pub fn rank_chords(g: &Grid, chords: &[(isize, usize)], is_max: bool, mode: Mode, cval: f64) -> Grid {
+pub fn rank_chords(
+    g: &Grid,
+    chords: &[(isize, usize)],
+    is_max: bool,
+    mode: Mode,
+    cval: f64,
+) -> Grid {
     let mut widths: Vec<usize> = chords.iter().map(|c| c.1).collect();
     widths.sort_unstable();
     widths.dedup();
-    let per_width: Vec<(usize, Grid)> =
-        widths.iter().map(|&a| (a, rows_slide(g, a, a, is_max, mode, cval))).collect();
-    let init = if is_max { f64::NEG_INFINITY } else { f64::INFINITY };
+    let per_width: Vec<(usize, Grid)> = widths
+        .iter()
+        .map(|&a| (a, rows_slide(g, a, a, is_max, mode, cval)))
+        .collect();
+    let init = if is_max {
+        f64::NEG_INFINITY
+    } else {
+        f64::INFINITY
+    };
     let mut out = Grid::filled(g.w, g.h, init);
     for &(dy, a) in chords {
         let src = &per_width.iter().find(|p| p.0 == a).unwrap().1;
@@ -182,7 +205,9 @@ mod tests {
 
     #[test]
     fn disk_and_square_agree_with_brute_force() {
-        let g = Grid::from_fn(13, 11, |x, y| ((x * 7 + y * 13) % 17) as f64 - (x as f64 * 0.1));
+        let g = Grid::from_fn(13, 11, |x, y| {
+            ((x * 7 + y * 13) % 17) as f64 - (x as f64 * 0.1)
+        });
         let r = 2.6;
         let d = rank_disk(&g, r, true, Mode::Nearest);
         for y in 0..g.h {

@@ -153,7 +153,13 @@ impl CoreResult {
 
 /// `c.preprocess` → (smoothed image, σ).
 pub fn preprocess(z: &Grid, nm_per_px: f64, p: &Params) -> (Grid, f64) {
-    pre(z, nm_per_px, p.smooth_nm, p.flatten_rows, SigmaKind::Smoothed)
+    pre(
+        z,
+        nm_per_px,
+        p.smooth_nm,
+        p.flatten_rows,
+        SigmaKind::Smoothed,
+    )
 }
 
 /// `c.detect_rings(zs, nm_per_px, params, preprocessed=True, sigma_nm=sigma)`.
@@ -165,7 +171,13 @@ pub fn detect(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> MethodResult
 pub type Check<'a> = &'a (dyn Fn(&mut Ring, &BasinFit) -> String + Sync);
 
 /// `_detect_core(zs, sigma, nm_per_px, params, warnings, check)` of c.py / h.py on a preprocessed image.
-pub fn detect_core(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option<Check>) -> CoreResult {
+pub fn detect_core(
+    zs: &Grid,
+    sigma: f64,
+    nm_per_px: f64,
+    p: &Params,
+    check: Option<Check>,
+) -> CoreResult {
     let sigma = sigma.max(1e-6);
     let r_min = (p.d_min_nm / 2.0 / nm_per_px).max(1.0);
     let r_max = (p.d_max_nm / 2.0 / nm_per_px).max(r_min);
@@ -177,7 +189,10 @@ pub fn detect_core(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Opt
     );
     let coef = Spline::from_filtered(zs, Mode::Nearest);
     let (rows, cols) = (zs.h, zs.w);
-    let opt = BasinOptions { min_top: 0.6 * p.k_sigma * sigma, ..Default::default() };
+    let opt = BasinOptions {
+        min_top: 0.6 * p.k_sigma * sigma,
+        ..Default::default()
+    };
 
     // each seed independently (in parallel), then in seed order
     enum Out {
@@ -188,7 +203,18 @@ pub fn detect_core(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Opt
     let outs: Vec<Out> = seeds
         .par_iter()
         .map(|sd| {
-            let basin = Basin::new(zs, &coef, &labels, sd.label, sigma, r_min, r_max, p.n_rays, p.rim_rel_frac, opt);
+            let basin = Basin::new(
+                zs,
+                &coef,
+                &labels,
+                sd.label,
+                sigma,
+                r_min,
+                r_max,
+                p.n_rays,
+                p.rim_rel_frac,
+                opt,
+            );
             let fit = match basin.refine(sd.x, sd.y) {
                 Ok(f) => f,
                 Err(why) => return Out::Fail(why.to_string()),
@@ -212,8 +238,18 @@ pub fn detect_core(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Opt
     let mut rejected: Vec<RejectedRing> = vec![];
     for (sd, o) in seeds.iter().zip(outs) {
         match o {
-            Out::Fail(why) => rejected.push(RejectedRing { ring: None, x_px: sd.x, y_px: sd.y, reason: why }),
-            Out::Reject(g, why) => rejected.push(RejectedRing { ring: Some(g), x_px: sd.x, y_px: sd.y, reason: why }),
+            Out::Fail(why) => rejected.push(RejectedRing {
+                ring: None,
+                x_px: sd.x,
+                y_px: sd.y,
+                reason: why,
+            }),
+            Out::Reject(g, why) => rejected.push(RejectedRing {
+                ring: Some(g),
+                x_px: sd.x,
+                y_px: sd.y,
+                reason: why,
+            }),
             Out::Accept(g, pts) => {
                 accepted.push(g);
                 crest.push(pts);
@@ -227,14 +263,30 @@ pub fn detect_core(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Opt
         .collect();
     let post = post_filter(
         &items,
-        &PostParams { r_max, max_rim_height_nm: p.max_rim_height_nm, min_rim_height_frac: p.min_rim_height_frac },
+        &PostParams {
+            r_max,
+            max_rim_height_nm: p.max_rim_height_nm,
+            min_rim_height_frac: p.min_rim_height_frac,
+        },
     );
     for (i, why) in post.rejected {
         let g = &accepted[i];
-        rejected.push(RejectedRing { ring: Some(g.clone()), x_px: g.x_px, y_px: g.y_px, reason: why });
+        rejected.push(RejectedRing {
+            ring: Some(g.clone()),
+            x_px: g.x_px,
+            y_px: g.y_px,
+            reason: why,
+        });
     }
     let rings: Vec<Ring> = post.kept.iter().map(|&i| accepted[i].clone()).collect();
-    CoreResult { rings, rejected, nm_per_px, sigma_nm: sigma, labels, warnings: post.warnings }
+    CoreResult {
+        rings,
+        rejected,
+        nm_per_px,
+        sigma_nm: sigma,
+        labels,
+        warnings: post.warnings,
+    }
 }
 
 /// The post-filter view of a ring (radii from the diameters as c.py's `rad` / `rad_out`).
@@ -278,7 +330,14 @@ pub fn ring_from_fit(fit: &BasinFit, nm_per_px: f64, sigma: f64, cols: usize, ro
 }
 
 /// `_reject_reason(g, fit, p, r_min, r_max, sigma)`: empty when the ring passes.
-pub fn reject_reason(g: &Ring, fit: &BasinFit, p: &Params, r_min: f64, r_max: f64, sigma: f64) -> String {
+pub fn reject_reason(
+    g: &Ring,
+    fit: &BasinFit,
+    p: &Params,
+    r_min: f64,
+    r_max: f64,
+    sigma: f64,
+) -> String {
     if fit.r < r_min * 0.95 || fit.r > r_max * 1.05 {
         return format!("直径が範囲外 ({} nm)", fmt_g(g.d_center_nm, 3));
     }
@@ -295,7 +354,10 @@ pub fn reject_reason(g: &Ring, fit: &BasinFit, p: &Params, r_min: f64, r_max: f6
         return "中心がくぼんでいない".to_string();
     }
     if g.contrast_nm < p.k_sigma * sigma {
-        return format!("くぼみが浅い (環 − 中心 = 雑音の {:.1}σ)", g.contrast_nm / sigma);
+        return format!(
+            "くぼみが浅い (環 − 中心 = 雑音の {:.1}σ)",
+            g.contrast_nm / sigma
+        );
     }
     let low = g.rim_contrast_nm.min(g.rim_height_nm);
     if low < 0.5 * p.k_sigma * sigma {

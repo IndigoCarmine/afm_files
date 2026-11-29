@@ -13,7 +13,14 @@ pub struct Rays {
 }
 
 impl Rays {
-    pub fn sample(f: impl Fn(f64, f64) -> f64, cx: f64, cy: f64, ct: &[f64], st: &[f64], rs: Vec<f64>) -> Self {
+    pub fn sample(
+        f: impl Fn(f64, f64) -> f64,
+        cx: f64,
+        cy: f64,
+        ct: &[f64],
+        st: &[f64],
+        rs: Vec<f64>,
+    ) -> Self {
         let n = ct.len();
         let m = rs.len();
         let mut p = Vec::with_capacity(n * m);
@@ -52,7 +59,11 @@ pub fn crossing(prof: &[f64], rs: &[f64], start: usize, stop: usize, level: f64)
         let k = if up { j + 1 } else { j - 1 };
         if prof[k] <= level {
             let (p0, p1) = (prof[j], prof[k]);
-            let t = if p0 != p1 { (p0 - level) / (p0 - p1) } else { 0.0 };
+            let t = if p0 != p1 {
+                (p0 - level) / (p0 - p1)
+            } else {
+                0.0
+            };
             return Some(rs[j] + t * (rs[k] - rs[j]));
         }
         j = k;
@@ -102,7 +113,16 @@ struct Sampled {
 
 /// d.py `_sample`.
 #[allow(clippy::too_many_arguments)]
-fn sample_d(coef: &Spline, cx: f64, cy: f64, r: f64, r_hi: f64, sigma: f64, ct: &[f64], st: &[f64]) -> Sampled {
+fn sample_d(
+    coef: &Spline,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    r_hi: f64,
+    sigma: f64,
+    ct: &[f64],
+    st: &[f64],
+) -> Sampled {
     let n = ct.len();
     let r_lo = (0.35 * r).max(0.75);
     let r_far = r_hi + r.max(2.0) + 2.0;
@@ -126,7 +146,12 @@ fn sample_d(coef: &Spline, cx: f64, cy: f64, r: f64, r_hi: f64, sigma: f64, ct: 
     let mut rad = vec![f64::NAN; n];
     let mut hgt = vec![f64::NAN; n];
     if win.is_empty() {
-        return Sampled { rays, center, rad, hgt };
+        return Sampled {
+            rays,
+            center,
+            rad,
+            hgt,
+        };
     }
     let (j0, j1) = (win[0], *win.last().unwrap());
     let len = j1 - j0 + 1;
@@ -141,7 +166,8 @@ fn sample_d(coef: &Spline, cx: f64, cy: f64, r: f64, r_hi: f64, sigma: f64, ct: 
                 top = top.max(seg[k] - center);
             }
         }
-        let pick = (1..len.saturating_sub(1)).find(|&k| lm[k] && seg[k] - center >= 0.5 * top && seg[k] - center > 0.0);
+        let pick = (1..len.saturating_sub(1))
+            .find(|&k| lm[k] && seg[k] - center >= 0.5 * top && seg[k] - center > 0.0);
         if let Some(k) = pick {
             let (dj, pk) = parabolic_peak(seg[k - 1], seg[k], seg[k + 1]);
             found.push((i, (j0 + k) as f64 + dj, pk));
@@ -158,7 +184,12 @@ fn sample_d(coef: &Spline, cx: f64, cy: f64, r: f64, r_hi: f64, sigma: f64, ct: 
             hgt[f.0] = f.2;
         }
     }
-    Sampled { rays, center, rad, hgt }
+    Sampled {
+        rays,
+        center,
+        rad,
+        hgt,
+    }
 }
 
 /// d.py `measure`: fit a circle to the rim ridge around `(x0, y0)`; `r0` is the starting radius.
@@ -209,16 +240,29 @@ pub fn measure(
     }
     let px: Vec<f64> = ok.iter().map(|&i| cx + s.rad[i] * ct[i]).collect();
     let py: Vec<f64> = ok.iter().map(|&i| cy + s.rad[i] * st[i]).collect();
-    let res: Vec<f64> = px.iter().zip(&py).map(|(x, y)| (x - cx).hypot(y - cy) - r).collect();
+    let res: Vec<f64> = px
+        .iter()
+        .zip(&py)
+        .map(|(x, y)| (x - cx).hypot(y - cy) - r)
+        .collect();
     let med = median(&res);
     let dev: Vec<f64> = res.iter().map(|v| (v - med).abs()).collect();
     let thr = (2.5 * 1.4826 * median(&dev)).max(0.35);
     let good: Vec<bool> = dev.iter().map(|&d| d <= thr).collect();
     let ng = good.iter().filter(|&&g| g).count();
-    let resid = (res.iter().zip(&good).filter(|p| *p.1).map(|p| p.0 * p.0).sum::<f64>() / ng.max(1) as f64).sqrt();
+    let resid = (res
+        .iter()
+        .zip(&good)
+        .filter(|p| *p.1)
+        .map(|p| p.0 * p.0)
+        .sum::<f64>()
+        / ng.max(1) as f64)
+        .sqrt();
     let completeness = ng as f64 / n_rays as f64;
-    let (dx, dy): (Vec<f64>, Vec<f64>) =
-        (0..ok.len()).filter(|&k| good[k]).map(|k| (px[k] - cx, py[k] - cy)).unzip();
+    let (dx, dy): (Vec<f64>, Vec<f64>) = (0..ok.len())
+        .filter(|&k| good[k])
+        .map(|k| (px[k] - cx, py[k] - cy))
+        .unzip();
     let ar = axis_ratio(&dx, &dy);
 
     let sel: Vec<usize> = (0..ok.len()).filter(|&k| good[k]).map(|k| ok[k]).collect();
@@ -242,7 +286,9 @@ pub fn measure(
             n_bump += 1;
         }
         let lim = rr + r.max(2.0) + 2.0;
-        let far: Vec<usize> = (0..rs.len()).filter(|&j| rs[j] > rr && rs[j] <= lim).collect();
+        let far: Vec<usize> = (0..rs.len())
+            .filter(|&j| rs[j] > rr && rs[j] <= lim)
+            .collect();
         if let Some(&last) = far.last() {
             let b = far.iter().map(|&j| prof[j]).fold(f64::INFINITY, f64::min);
             bgs.push(b);
@@ -255,8 +301,16 @@ pub fn measure(
         }
     }
     let n_good = ng.max(1) as f64;
-    let r_outer = if outer.len() as f64 >= 0.5 * n_good { Some(median(&outer)) } else { None };
-    let r_inner = if inner.len() as f64 >= 0.5 * n_good { Some(median(&inner)) } else { None };
+    let r_outer = if outer.len() as f64 >= 0.5 * n_good {
+        Some(median(&outer))
+    } else {
+        None
+    };
+    let r_inner = if inner.len() as f64 >= 0.5 * n_good {
+        Some(median(&inner))
+    } else {
+        None
+    };
     Ok(RayFit {
         cx,
         cy,
@@ -266,7 +320,11 @@ pub fn measure(
         axis_ratio: ar,
         rim: median(&rim_h),
         center: s.center,
-        bg: if bgs.is_empty() { s.center } else { median(&bgs) },
+        bg: if bgs.is_empty() {
+            s.center
+        } else {
+            median(&bgs)
+        },
         r_outer,
         r_inner,
         inner_bump: n_bump as f64 / sel.len().max(1) as f64,
@@ -305,7 +363,10 @@ mod tests {
         let g = ring_image(48, 48, 23.3, 24.6, 8.0);
         let s = Spline::from_filtered(&g, Mode::Nearest);
         let f = measure(&s, 25.0, 23.0, 7.0, 15.0, 0.01, 48).unwrap();
-        assert!((f.cx - 23.3).abs() < 0.05 && (f.cy - 24.6).abs() < 0.05, "{f:?}");
+        assert!(
+            (f.cx - 23.3).abs() < 0.05 && (f.cy - 24.6).abs() < 0.05,
+            "{f:?}"
+        );
         assert!((f.r - 8.0).abs() < 0.1, "{f:?}");
         assert!(f.completeness > 0.95);
         assert!(f.r_outer.unwrap() > 8.5);

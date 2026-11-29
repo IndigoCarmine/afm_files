@@ -9,8 +9,8 @@ use egui::{Color32, Key, Pos2, Stroke, TextureHandle, TextureOptions, Vec2};
 use egui_plot::{Bar, BarChart, Plot};
 use oignon_frit::ensemble::{self, PickParams, PickResult, Progress, Scale};
 use oignon_frit::front::Channel;
-use oignon_frit::session::Session;
 use oignon_frit::ndimage::spline::Spline;
+use oignon_frit::session::Session;
 use oignon_frit::tune::{self, Edits, FinalItem, FinalResult, FinalizeParams, OneFit};
 use oignon_frit::{Candidate, FinalRing, Grid, Method, Mode};
 use std::collections::HashMap;
@@ -48,10 +48,18 @@ enum Grip {
 enum DragOp {
     Pan,
     /// keeps the offset between the pointer and the centre
-    Move { r: RingRef, dx: f64, dy: f64 },
+    Move {
+        r: RingRef,
+        dx: f64,
+        dy: f64,
+    },
     Resize(RingRef),
     /// Shift+drag: draw a new ring from its centre
-    Draw { cx: f64, cy: f64, r: f64 },
+    Draw {
+        cx: f64,
+        cy: f64,
+        r: f64,
+    },
 }
 
 /// Undo step: the edits, and the final rings when they were edited directly.
@@ -106,12 +114,21 @@ struct Tune {
 }
 
 impl Tune {
-    fn from_pick(source: Option<PathBuf>, params: PickParams, r: PickResult, threshold: f64) -> Self {
+    fn from_pick(
+        source: Option<PathBuf>,
+        params: PickParams,
+        r: PickResult,
+        threshold: f64,
+    ) -> Self {
         let score = tune::rule_score(&r.candidates, &r.methods);
         let mut t = Self {
             source,
             params,
-            method_counts: r.per_method.iter().map(|(m, mr, _)| (m.name().to_string(), mr.rings.len())).collect(),
+            method_counts: r
+                .per_method
+                .iter()
+                .map(|(m, mr, _)| (m.name().to_string(), mr.rings.len()))
+                .collect(),
             candidates: r.candidates,
             features: r.features,
             feature_names: r.feature_names,
@@ -145,7 +162,11 @@ impl Tune {
         let zs = s.zs()?;
         let methods = s.pick_params.methods.clone();
         let score = tune::rule_score(&s.candidates, &methods);
-        let final_result = s.final_rings.clone().map(|rings| FinalResult { rings, nm_per_px: s.nm_per_px, ..Default::default() });
+        let final_result = s.final_rings.clone().map(|rings| FinalResult {
+            rings,
+            nm_per_px: s.nm_per_px,
+            ..Default::default()
+        });
         let mut t = Self {
             source: s.source.as_ref().map(PathBuf::from),
             params: s.pick_params,
@@ -194,7 +215,12 @@ impl Tune {
             warnings: self.warnings.clone(),
             seconds_front: 0.0,
         };
-        let mut s = Session::new(self.source.as_ref().map(|p| p.display().to_string()), &self.params, &r, self.threshold);
+        let mut s = Session::new(
+            self.source.as_ref().map(|p| p.display().to_string()),
+            &self.params,
+            &r,
+            self.threshold,
+        );
         s.method_counts = self.method_counts.clone();
         s.edits = self.edits.clone();
         s.final_rings = self.final_result.as_ref().map(|f| f.rings.clone());
@@ -210,7 +236,12 @@ impl Tune {
     }
 
     fn reaccept(&mut self) {
-        let (acc, why) = tune::accept(&self.candidates, &self.score, self.threshold, self.nm_per_px);
+        let (acc, why) = tune::accept(
+            &self.candidates,
+            &self.score,
+            self.threshold,
+            self.nm_per_px,
+        );
         self.accepted = acc;
         self.why = why;
     }
@@ -226,8 +257,15 @@ impl Tune {
     /// Record the state before an edit. `direct` = the final rings are edited in place (kept in sync with the
     /// edits); otherwise the final result becomes stale.
     fn push_undo(&mut self, direct: bool) {
-        let final_rings = if direct { self.final_result.as_ref().map(|f| f.rings.clone()) } else { None };
-        self.undo.push(UndoState { edits: self.edits.clone(), final_rings });
+        let final_rings = if direct {
+            self.final_result.as_ref().map(|f| f.rings.clone())
+        } else {
+            None
+        };
+        self.undo.push(UndoState {
+            edits: self.edits.clone(),
+            final_rings,
+        });
         if self.undo.len() > 100 {
             self.undo.remove(0);
         }
@@ -255,7 +293,9 @@ impl Tune {
             return;
         }
         let on = self.is_on(id);
-        let Some(fr) = self.final_result.as_mut() else { return };
+        let Some(fr) = self.final_result.as_mut() else {
+            return;
+        };
         fr.rings.retain(|g| g.id != Some(id));
         if on {
             let c = &self.candidates[i];
@@ -279,17 +319,35 @@ impl Tune {
     /// Centre fit of one ring against `zs` (no shape fit).
     fn fit_one(&mut self, item: &FinalItem) -> OneFit {
         let r_typ = Some(self.typical_r_px());
-        let coef = self.spline.get_or_insert_with(|| Spline::from_filtered(&self.zs, Mode::Nearest));
-        tune::finalize_one(item, coef, &self.zs, self.nm_per_px, self.sigma, r_typ, &FinalizeParams::default())
+        let coef = self
+            .spline
+            .get_or_insert_with(|| Spline::from_filtered(&self.zs, Mode::Nearest));
+        tune::finalize_one(
+            item,
+            coef,
+            &self.zs,
+            self.nm_per_px,
+            self.sigma,
+            r_typ,
+            &FinalizeParams::default(),
+        )
     }
 
     /// Median radius (px) of the rings that are on; the size given to a ring added without one.
     fn typical_r_px(&self) -> f64 {
         let d: Vec<f64> = match &self.final_result {
             Some(f) if !f.rings.is_empty() => f.rings.iter().map(|g| g.d_center_nm).collect(),
-            _ => self.candidates.iter().filter(|c| self.is_on(c.id)).map(|c| self.cand_d_nm(c)).collect(),
+            _ => self
+                .candidates
+                .iter()
+                .filter(|c| self.is_on(c.id))
+                .map(|c| self.cand_d_nm(c))
+                .collect(),
         };
-        let d: Vec<f64> = d.into_iter().filter(|v| v.is_finite() && *v > 0.0).collect();
+        let d: Vec<f64> = d
+            .into_iter()
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .collect();
         if d.is_empty() {
             (self.params.d_min_nm + self.params.d_max_nm) / 4.0 / self.nm_per_px
         } else {
@@ -298,7 +356,11 @@ impl Tune {
     }
 
     fn cand_d_nm(&self, c: &Candidate) -> f64 {
-        self.edits.resized.get(&c.id).copied().unwrap_or(c.d_center_nm)
+        self.edits
+            .resized
+            .get(&c.id)
+            .copied()
+            .unwrap_or(c.d_center_nm)
     }
 
     /// Centre and radius (px) of a ring; `None` if it no longer exists.
@@ -311,7 +373,13 @@ impl Tune {
             }
             RingRef::Added(uid) => {
                 let a = self.edits.added.iter().find(|a| a.uid == uid)?;
-                Some((a.x_px, a.y_px, a.d_nm.map(|d| self.r_px(d)).unwrap_or_else(|| self.typical_r_px())))
+                Some((
+                    a.x_px,
+                    a.y_px,
+                    a.d_nm
+                        .map(|d| self.r_px(d))
+                        .unwrap_or_else(|| self.typical_r_px()),
+                ))
             }
             RingRef::Final(k) => {
                 let g = self.final_result.as_ref()?.rings.get(k)?;
@@ -356,7 +424,8 @@ impl Tune {
             RingRef::Cand(i) => {
                 let c = &self.candidates[i];
                 let id = c.id;
-                let (moved, resized) = ((x, y) != (c.x_px, c.y_px), (d - c.d_center_nm).abs() > 1e-9);
+                let (moved, resized) =
+                    ((x, y) != (c.x_px, c.y_px), (d - c.d_center_nm).abs() > 1e-9);
                 if moved || self.edits.moved.contains_key(&id) {
                     self.edits.moved.insert(id, (x, y));
                 }
@@ -375,7 +444,9 @@ impl Tune {
                 }
             }
             RingRef::Final(k) => {
-                let Some(fr) = self.final_result.as_mut() else { return };
+                let Some(fr) = self.final_result.as_mut() else {
+                    return;
+                };
                 let Some(g) = fr.rings.get_mut(k) else { return };
                 *g = tune::hand_ring(g.id, g.added_uid, x, y, d, &self.zs, f);
                 if let Some(id) = g.id {
@@ -404,7 +475,11 @@ impl Tune {
                 self.edits.remove_added(uid);
             }
             RingRef::Final(k) => {
-                if self.final_result.as_ref().is_none_or(|f| k >= f.rings.len()) {
+                if self
+                    .final_result
+                    .as_ref()
+                    .is_none_or(|f| k >= f.rings.len())
+                {
                     return;
                 }
                 self.push_undo(true);
@@ -440,7 +515,14 @@ impl Tune {
                 tune::hand_ring(None, Some(uid), x, y, d, &self.zs, f)
             }
             None => {
-                let item = FinalItem { cand: None, x_px: x, y_px: y, manual_moved: false, d_hand_nm: None, added_uid: None };
+                let item = FinalItem {
+                    cand: None,
+                    x_px: x,
+                    y_px: y,
+                    manual_moved: false,
+                    d_hand_nm: None,
+                    added_uid: None,
+                };
                 match self.fit_one(&item) {
                     OneFit::Ring { mut ring, .. } => {
                         // keep the fitted geometry as drawn, so a later Finalize gives the same ring
@@ -469,7 +551,11 @@ impl Tune {
     }
 
     fn center(&self, c: &Candidate) -> (f64, f64) {
-        self.edits.moved.get(&c.id).copied().unwrap_or((c.x_px, c.y_px))
+        self.edits
+            .moved
+            .get(&c.id)
+            .copied()
+            .unwrap_or((c.x_px, c.y_px))
     }
 
     fn r_px(&self, d_nm: f64) -> f64 {
@@ -568,7 +654,10 @@ impl RingsTab {
                     if c.is_height && (cal.z - 1.0).abs() > f32::EPSILON {
                         g = g.map(|v| v * cal.z as f64);
                     }
-                    channels.push(Channel { label: c.label.clone(), image: g });
+                    channels.push(Channel {
+                        label: c.label.clone(),
+                        image: g,
+                    });
                 }
                 let first = &spm.channels[0];
                 let sx = (spm.scan_size_x_nm * cal.x) as f64 / first.cols as f64;
@@ -579,7 +668,9 @@ impl RingsTab {
                     let s = match p {
                         Progress::Stage(s) => s,
                         Progress::MethodStarted(m) => format!("{m}: running"),
-                        Progress::MethodDone { method, n, seconds } => format!("{method}: {n} rings ({seconds:.1} s)"),
+                        Progress::MethodDone { method, n, seconds } => {
+                            format!("{method}: {n} rings ({seconds:.1} s)")
+                        }
                     };
                     let _ = tx.send(JobMsg::Progress(s));
                     ctx2.request_repaint();
@@ -651,7 +742,11 @@ impl RingsTab {
                     let src = self.pending_source.take();
                     let mut t = Tune::from_pick(src, self.params_for_session(), r, self.threshold);
                     t.highlight = None;
-                    self.status = format!("{n} candidates, {} accepted at {:.2}", t.accepted.len(), t.threshold);
+                    self.status = format!(
+                        "{n} candidates, {} accepted at {:.2}",
+                        t.accepted.len(),
+                        t.threshold
+                    );
                     self.tune = Some(t);
                     self.zoom = 1.0;
                     self.pan = Vec2::ZERO;
@@ -695,19 +790,32 @@ impl RingsTab {
         colormap: Colormap,
     ) {
         self.poll_job();
-        egui::Panel::left("rings_controls").min_size(250.0).show_inside(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| self.controls(ui, ctx, current, cal));
-        });
-        egui::CentralPanel::default().show_inside(ui, |ui| self.image_and_results(ui, ctx, colormap));
+        egui::Panel::left("rings_controls")
+            .min_size(250.0)
+            .show_inside(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| self.controls(ui, ctx, current, cal));
+            });
+        egui::CentralPanel::default()
+            .show_inside(ui, |ui| self.image_and_results(ui, ctx, colormap));
     }
 
-    fn controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, current: Option<&Path>, cal: Option<Calibration>) {
+    fn controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        current: Option<&Path>,
+        cal: Option<Calibration>,
+    ) {
         ui.heading("1. Pick");
         ui.label("Methods");
         ui.horizontal_wrapped(|ui| {
             for m in Method::ALL {
                 let mut on = self.params.methods.contains(&m);
-                if ui.checkbox(&mut on, m.name()).on_hover_text(m.describe()).changed() {
+                if ui
+                    .checkbox(&mut on, m.name())
+                    .on_hover_text(m.describe())
+                    .changed()
+                {
                     if on {
                         self.params.methods.push(m);
                         self.params.methods.sort();
@@ -737,13 +845,26 @@ impl RingsTab {
         );
         ui.horizontal(|ui| {
             ui.label("Diameter");
-            ui.add(egui::DragValue::new(&mut self.params.d_min_nm).range(1.0..=1000.0).speed(0.2).suffix(" nm"));
+            ui.add(
+                egui::DragValue::new(&mut self.params.d_min_nm)
+                    .range(1.0..=1000.0)
+                    .speed(0.2)
+                    .suffix(" nm"),
+            );
             ui.label("–");
-            ui.add(egui::DragValue::new(&mut self.params.d_max_nm).range(2.0..=2000.0).speed(0.5).suffix(" nm"));
+            ui.add(
+                egui::DragValue::new(&mut self.params.d_max_nm)
+                    .range(2.0..=2000.0)
+                    .speed(0.5)
+                    .suffix(" nm"),
+            );
         });
         let can_pick = current.is_some() && !self.busy() && !self.params.methods.is_empty();
         ui.horizontal(|ui| {
-            if ui.add_enabled(can_pick, egui::Button::new("Pick (current file)")).clicked() {
+            if ui
+                .add_enabled(can_pick, egui::Button::new("Pick (current file)"))
+                .clicked()
+            {
                 self.start_pick(ctx, current.unwrap().to_path_buf(), cal);
             }
             if let Some(job) = &self.job {
@@ -751,17 +872,32 @@ impl RingsTab {
                     job.cancel.store(true, Ordering::Relaxed);
                 }
                 ui.spinner();
-                ui.label(format!("{} {:.0} s", job.what, job.started.elapsed().as_secs_f64()));
+                ui.label(format!(
+                    "{} {:.0} s",
+                    job.what,
+                    job.started.elapsed().as_secs_f64()
+                ));
                 ctx.request_repaint_after(std::time::Duration::from_millis(500));
             }
         });
         if let Some(job) = &self.job {
-            for l in job.log.iter().rev().take(12).collect::<Vec<_>>().into_iter().rev() {
+            for l in job
+                .log
+                .iter()
+                .rev()
+                .take(12)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
                 ui.small(l);
             }
         }
         ui.horizontal(|ui| {
-            if ui.add_enabled(!self.busy(), egui::Button::new("Load session…")).clicked() {
+            if ui
+                .add_enabled(!self.busy(), egui::Button::new("Load session…"))
+                .clicked()
+            {
                 let mut d = rfd::FileDialog::new().add_filter("Ring session", &["json"]);
                 if let Some(p) = current {
                     if let Some(dir) = p.parent() {
@@ -780,7 +916,10 @@ impl RingsTab {
                 }
             }
             let has = self.tune.is_some();
-            if ui.add_enabled(has, egui::Button::new("Save session…")).clicked() {
+            if ui
+                .add_enabled(has, egui::Button::new("Save session…"))
+                .clicked()
+            {
                 self.save_session();
             }
         });
@@ -791,7 +930,11 @@ impl RingsTab {
         let Some(t) = &mut self.tune else { return };
         ui.separator();
         ui.heading("2. Reject");
-        let counts: Vec<String> = t.method_counts.iter().map(|(m, n)| format!("{m} {n}")).collect();
+        let counts: Vec<String> = t
+            .method_counts
+            .iter()
+            .map(|(m, n)| format!("{m} {n}"))
+            .collect();
         ui.small(format!("detections: {}", counts.join(", ")));
         if t.lateral_scale != 1.0 {
             ui.small(format!("lateral scale ×{:.2}", t.lateral_scale));
@@ -833,7 +976,11 @@ impl RingsTab {
                     ui.label(format!("candidate #{}  score {:.2}", c.id, t.score[i]));
                     let ms: Vec<&str> = c.methods.iter().map(|m| m.name()).collect();
                     ui.small(format!("methods {}", ms.join(" ")));
-                    ui.small(format!("d_center {:.2} nm · d_outer {}", c.d_center_nm, opt_nm(c.d_outer_nm)));
+                    ui.small(format!(
+                        "d_center {:.2} nm · d_outer {}",
+                        c.d_center_nm,
+                        opt_nm(c.d_outer_nm)
+                    ));
                     if let Some(w) = t.why.get(&c.id) {
                         ui.small(format!("auto: rejected ({w})"));
                     } else {
@@ -884,8 +1031,14 @@ impl RingsTab {
                 self.export_roi();
             }
         });
-        ui.checkbox(&mut self.roi_contour, "shape contour as polygon (else circle)");
-        ui.checkbox(&mut self.roi_tif, "also save the image (.tif, calibrated in nm)");
+        ui.checkbox(
+            &mut self.roi_contour,
+            "shape contour as polygon (else circle)",
+        );
+        ui.checkbox(
+            &mut self.roi_tif,
+            "also save the image (.tif, calibrated in nm)",
+        );
     }
 
     fn save_session(&mut self) {
@@ -911,7 +1064,12 @@ impl RingsTab {
     fn export_csv(&mut self) {
         let Some(t) = &self.tune else { return };
         let Some(fr) = &t.final_result else { return };
-        let Some(p) = rfd::FileDialog::new().add_filter("CSV", &["csv"]).save_file() else { return };
+        let Some(p) = rfd::FileDialog::new()
+            .add_filter("CSV", &["csv"])
+            .save_file()
+        else {
+            return;
+        };
         let mut s = String::from(
             "id,x_nm,y_nm,d_center_nm,d_outer_nm,d_inner_nm,rim_height_nm,dip_nm,axis_ratio,completeness,resid_nm,\
              at_edge,methods,manual_moved,added,hand,shape_order,d_mean_nm,d_area_nm,perimeter_nm,feret_max_nm,feret_min_nm\n",
@@ -955,26 +1113,46 @@ impl RingsTab {
     fn export_roi(&mut self) {
         let Some(t) = &self.tune else { return };
         let rois = roi_list(t, self.roi_contour);
-        let skipped = if t.final_result.is_none() { t.edits.added.iter().filter(|a| a.d_nm.is_none()).count() } else { 0 };
+        let skipped = if t.final_result.is_none() {
+            t.edits.added.iter().filter(|a| a.d_nm.is_none()).count()
+        } else {
+            0
+        };
         if rois.is_empty() {
             self.status = "No rings to export.".into();
             return;
         }
-        let stem = t.source.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "rings".into());
-        let mut d = rfd::FileDialog::new().add_filter("ImageJ ROI set", &["zip"]).set_file_name(format!("{stem}_RoiSet.zip"));
+        let stem = t
+            .source
+            .as_ref()
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "rings".into());
+        let mut d = rfd::FileDialog::new()
+            .add_filter("ImageJ ROI set", &["zip"])
+            .set_file_name(format!("{stem}_RoiSet.zip"));
         if let Some(dir) = t.source.as_ref().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }
         let Some(p) = d.save_file() else { return };
-        let entries: Vec<(String, Vec<u8>)> = rois.iter().map(|(n, r)| (format!("{n}.roi"), r.encode_named(n))).collect();
+        let entries: Vec<(String, Vec<u8>)> = rois
+            .iter()
+            .map(|(n, r)| (format!("{n}.roi"), r.encode_named(n)))
+            .collect();
         if let Err(e) = std::fs::write(&p, imagej::zip_stored(&entries)) {
             self.status = format!("{}: {e}", p.display());
             return;
         }
         let mut msg = format!("wrote {} ROIs to {}", rois.len(), p.display());
         if self.roi_tif {
-            let zip_stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| stem.clone());
-            let tif_name = format!("{}.tif", zip_stem.strip_suffix("_RoiSet").unwrap_or(&zip_stem));
+            let zip_stem = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| stem.clone());
+            let tif_name = format!(
+                "{}.tif",
+                zip_stem.strip_suffix("_RoiSet").unwrap_or(&zip_stem)
+            );
             let tif = p.with_file_name(tif_name);
             let data: Vec<f32> = t.zs.data.iter().map(|&v| v as f32).collect();
             match std::fs::write(&tif, imagej::float_tiff(t.zs.w, t.zs.h, &data, t.nm_per_px)) {
@@ -983,7 +1161,9 @@ impl RingsTab {
             }
         }
         if skipped > 0 {
-            msg += &format!(" ({skipped} added ring(s) without a size skipped: run Finalize or draw them)");
+            msg += &format!(
+                " ({skipped} added ring(s) without a size skipped: run Finalize or draw them)"
+            );
         }
         if t.final_stale {
             msg += " — edits changed since the last Finalize; these are the finalized rings";
@@ -994,7 +1174,12 @@ impl RingsTab {
     fn export_png(&mut self) {
         let Some(t) = &self.tune else { return };
         let Some(fr) = &t.final_result else { return };
-        let Some(p) = rfd::FileDialog::new().add_filter("PNG", &["png"]).save_file() else { return };
+        let Some(p) = rfd::FileDialog::new()
+            .add_filter("PNG", &["png"])
+            .save_file()
+        else {
+            return;
+        };
         self.status = match overlay_png(t, &fr.rings, &p) {
             Ok(()) => format!("wrote {}", p.display()),
             Err(e) => e,
@@ -1019,7 +1204,11 @@ impl RingsTab {
         let hist_h = if has_final { 180.0 } else { 0.0 };
         let side = (avail.x.min(avail.y - hist_h) - 10.0).max(100.0);
         let aspect = t.zs.w as f32 / t.zs.h as f32;
-        let size = if aspect >= 1.0 { Vec2::new(side, side / aspect) } else { Vec2::new(side * aspect, side) };
+        let size = if aspect >= 1.0 {
+            Vec2::new(side, side / aspect)
+        } else {
+            Vec2::new(side * aspect, side)
+        };
         let (response, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
         let rect = response.rect;
         let (w, h) = (t.zs.w as f32, t.zs.h as f32);
@@ -1028,8 +1217,18 @@ impl RingsTab {
             rect.center().y + self.pan.y - rect.height() * self.zoom * 0.5,
         );
         let scale = rect.width() * self.zoom / w;
-        let to_screen = |x: f64, y: f64| Pos2::new(origin.x + (x as f32 + 0.5) * scale, origin.y + (y as f32 + 0.5) * scale);
-        let to_px = |p: Pos2| (((p.x - origin.x) / scale - 0.5) as f64, ((p.y - origin.y) / scale - 0.5) as f64);
+        let to_screen = |x: f64, y: f64| {
+            Pos2::new(
+                origin.x + (x as f32 + 0.5) * scale,
+                origin.y + (y as f32 + 0.5) * scale,
+            )
+        };
+        let to_px = |p: Pos2| {
+            (
+                ((p.x - origin.x) / scale - 0.5) as f64,
+                ((p.y - origin.y) / scale - 0.5) as f64,
+            )
+        };
 
         // zoom
         let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
@@ -1048,7 +1247,9 @@ impl RingsTab {
         let tol = (5.0 / scale as f64).max(0.5);
         let refs = t.visible(direct, show_rejected);
         let hover = if self.drag.is_none() {
-            response.hover_pos().and_then(|p| hit_test(t, &refs, to_px(p), tol))
+            response
+                .hover_pos()
+                .and_then(|p| hit_test(t, &refs, to_px(p), tol))
         } else {
             None
         };
@@ -1063,7 +1264,10 @@ impl RingsTab {
         let mut shift = ctx.input(|i| i.modifiers.shift);
         ctx.input(|i| {
             for e in &i.events {
-                if let egui::Event::PointerButton { pressed, modifiers, .. } = e {
+                if let egui::Event::PointerButton {
+                    pressed, modifiers, ..
+                } = e
+                {
                     if *pressed {
                         self.press_shift = modifiers.shift;
                     }
@@ -1073,17 +1277,27 @@ impl RingsTab {
         });
         shift |= self.press_shift;
         if response.drag_started() {
-            let start = ctx.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos());
+            let start = ctx
+                .input(|i| i.pointer.press_origin())
+                .or(response.interact_pointer_pos());
             if let Some(p) = start {
                 let px = to_px(p);
                 self.drag = Some(if shift {
-                    DragOp::Draw { cx: px.0, cy: px.1, r: 0.0 }
+                    DragOp::Draw {
+                        cx: px.0,
+                        cy: px.1,
+                        r: 0.0,
+                    }
                 } else {
                     match hit_test(t, &refs, px, tol) {
                         Some((r, Grip::Centre)) if t.ref_on(r) => {
                             t.push_undo(direct);
                             let (cx, cy, _) = t.geom(r).unwrap();
-                            DragOp::Move { r, dx: cx - px.0, dy: cy - px.1 }
+                            DragOp::Move {
+                                r,
+                                dx: cx - px.0,
+                                dy: cy - px.1,
+                            }
                         }
                         Some((r, Grip::Rim)) if t.ref_on(r) => {
                             t.push_undo(direct);
@@ -1178,7 +1392,9 @@ impl RingsTab {
         let refs = t.visible(direct, show_rejected);
         let hl_id = t.highlight.and_then(|i| t.candidates.get(i)).map(|c| c.id);
         for &r in &refs {
-            let Some((cx, cy, rad)) = t.geom(r) else { continue };
+            let Some((cx, cy, rad)) = t.geom(r) else {
+                continue;
+            };
             let sp = to_screen(cx, cy);
             let rs = rad as f32 * scale;
             let mut dashed = false;
@@ -1190,14 +1406,20 @@ impl RingsTab {
                     is_hl = hl_id == Some(c.id);
                     if !t.is_on(c.id) {
                         (RED.gamma_multiply(0.85), 1.2)
-                    } else if t.edits.moved.contains_key(&c.id) || t.edits.resized.contains_key(&c.id) {
+                    } else if t.edits.moved.contains_key(&c.id)
+                        || t.edits.resized.contains_key(&c.id)
+                    {
                         (CYAN, 1.5)
                     } else {
                         (GREEN, 1.5)
                     }
                 }
                 RingRef::Added(uid) => {
-                    dashed = t.edits.added.iter().any(|a| a.uid == uid && a.d_nm.is_none());
+                    dashed = t
+                        .edits
+                        .added
+                        .iter()
+                        .any(|a| a.uid == uid && a.d_nm.is_none());
                     (CYAN, 1.5)
                 }
                 RingRef::Final(k) => {
@@ -1217,18 +1439,39 @@ impl RingsTab {
             if hovered.is_some() {
                 width += 1.2;
             }
-            let rim_col = if matches!(hovered, Some((_, Grip::Rim))) { Color32::WHITE } else { col };
+            let rim_col = if matches!(hovered, Some((_, Grip::Rim))) {
+                Color32::WHITE
+            } else {
+                col
+            };
             if dashed {
-                let pts: Vec<Pos2> = (0..=48).map(|k| sp + rs * Vec2::angled(k as f32 * std::f32::consts::TAU / 48.0)).collect();
-                painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(width, rim_col), 4.0, 3.0));
+                let pts: Vec<Pos2> = (0..=48)
+                    .map(|k| sp + rs * Vec2::angled(k as f32 * std::f32::consts::TAU / 48.0))
+                    .collect();
+                painter.extend(egui::Shape::dashed_line(
+                    &pts,
+                    Stroke::new(width, rim_col),
+                    4.0,
+                    3.0,
+                ));
             } else {
                 painter.circle_stroke(sp, rs, Stroke::new(width, rim_col));
             }
             if matches!(r, RingRef::Added(_)) || matches!(hovered, Some((_, Grip::Centre))) {
                 let s = 4.0;
-                let cc = if hovered.is_some() { Color32::WHITE } else { col };
-                painter.line_segment([sp - Vec2::splat(s), sp + Vec2::splat(s)], Stroke::new(2.0_f32, cc));
-                painter.line_segment([sp + Vec2::new(-s, s), sp + Vec2::new(s, -s)], Stroke::new(2.0_f32, cc));
+                let cc = if hovered.is_some() {
+                    Color32::WHITE
+                } else {
+                    col
+                };
+                painter.line_segment(
+                    [sp - Vec2::splat(s), sp + Vec2::splat(s)],
+                    Stroke::new(2.0_f32, cc),
+                );
+                painter.line_segment(
+                    [sp + Vec2::new(-s, s), sp + Vec2::new(s, -s)],
+                    Stroke::new(2.0_f32, cc),
+                );
             }
             if let Some(s) = shape {
                 let pts: Vec<Pos2> = (0..=72)
@@ -1257,7 +1500,12 @@ impl RingsTab {
                 );
             }
         }
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::BLACK), egui::StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0_f32, Color32::BLACK),
+            egui::StrokeKind::Inside,
+        );
         // hover tooltip
         if let Some((r, grip)) = hover {
             let on = t.ref_on(r);
@@ -1265,17 +1513,42 @@ impl RingsTab {
                 RingRef::Cand(i) => {
                     let c = &t.candidates[i];
                     let ms: Vec<&str> = c.methods.iter().map(|m| m.name()).collect();
-                    let why = t.why.get(&c.id).map(|w| format!("\nauto: {w}")).unwrap_or_default();
-                    format!("#{}  score {:.2}\n{}\nd = {:.2} nm{}", c.id, t.score[i], ms.join(" "), t.cand_d_nm(c), why)
+                    let why = t
+                        .why
+                        .get(&c.id)
+                        .map(|w| format!("\nauto: {w}"))
+                        .unwrap_or_default();
+                    format!(
+                        "#{}  score {:.2}\n{}\nd = {:.2} nm{}",
+                        c.id,
+                        t.score[i],
+                        ms.join(" "),
+                        t.cand_d_nm(c),
+                        why
+                    )
                 }
-                RingRef::Added(uid) => match t.edits.added.iter().find(|a| a.uid == uid).and_then(|a| a.d_nm) {
+                RingRef::Added(uid) => match t
+                    .edits
+                    .added
+                    .iter()
+                    .find(|a| a.uid == uid)
+                    .and_then(|a| a.d_nm)
+                {
                     Some(d) => format!("added by hand\nd = {d:.2} nm"),
                     None => "added by hand\nsize found at Finalize".to_string(),
                 },
                 RingRef::Final(k) => {
                     let g = &t.final_result.as_ref().unwrap().rings[k];
-                    let name = g.id.map(|i| format!("#{i}")).unwrap_or_else(|| "added".into());
-                    let how = if g.hand { "placed by hand" } else if g.resid_nm < 0.0 { "centre fit failed" } else { "fitted" };
+                    let name =
+                        g.id.map(|i| format!("#{i}"))
+                            .unwrap_or_else(|| "added".into());
+                    let how = if g.hand {
+                        "placed by hand"
+                    } else if g.resid_nm < 0.0 {
+                        "centre fit failed"
+                    } else {
+                        "fitted"
+                    };
                     format!("{name}  {how}\nd = {:.2} nm", g.d_center_nm)
                 }
             };
@@ -1303,7 +1576,9 @@ impl RingsTab {
 fn hit_test(t: &Tune, refs: &[RingRef], px: (f64, f64), tol: f64) -> Option<(RingRef, Grip)> {
     let mut best: Option<(RingRef, Grip, f64)> = None;
     for &r in refs {
-        let Some((cx, cy, rad)) = t.geom(r) else { continue };
+        let Some((cx, cy, rad)) = t.geom(r) else {
+            continue;
+        };
         let on = t.ref_on(r);
         let d = (px.0 - cx).hypot(px.1 - cy);
         let rim_tol = tol.max(0.12 * rad);
@@ -1312,7 +1587,10 @@ fn hit_test(t: &Tune, refs: &[RingRef], px: (f64, f64), tol: f64) -> Option<(Rin
             (Grip::Centre, 0.4 * d / centre)
         } else if on && (d - rad).abs() <= rim_tol {
             // where rims touch, prefer the ring the pointer is inside
-            (Grip::Rim, 0.4 + 0.1 * (d - rad).abs() / rim_tol + if d > rad { 0.1 } else { 0.0 })
+            (
+                Grip::Rim,
+                0.4 + 0.1 * (d - rad).abs() / rim_tol + if d > rad { 0.1 } else { 0.0 },
+            )
         } else if d < rad {
             (Grip::Inside, 0.6 + d / rad)
         } else {
@@ -1355,12 +1633,18 @@ fn roi_list(t: &Tune, contour: bool) -> Vec<(String, Roi)> {
         for c in &t.candidates {
             if t.is_on(c.id) {
                 let (x, y) = t.center(c);
-                out.push((format!("{:04}-c{}", out.len() + 1, c.id), circle(x, y, t.r_px(t.cand_d_nm(c)))));
+                out.push((
+                    format!("{:04}-c{}", out.len() + 1, c.id),
+                    circle(x, y, t.r_px(t.cand_d_nm(c))),
+                ));
             }
         }
         for a in &t.edits.added {
             if let Some(d) = a.d_nm {
-                out.push((format!("{:04}-m{}", out.len() + 1, a.uid), circle(a.x_px, a.y_px, t.r_px(d))));
+                out.push((
+                    format!("{:04}-m{}", out.len() + 1, a.uid),
+                    circle(a.x_px, a.y_px, t.r_px(d)),
+                ));
             }
         }
     }
@@ -1368,7 +1652,8 @@ fn roi_list(t: &Tune, contour: bool) -> Vec<(String, Roi)> {
 }
 
 fn opt_nm(v: Option<f64>) -> String {
-    v.map(|x| format!("{x:.2} nm")).unwrap_or_else(|| "—".into())
+    v.map(|x| format!("{x:.2} nm"))
+        .unwrap_or_else(|| "—".into())
 }
 
 fn num(v: f64) -> String {
@@ -1387,7 +1672,16 @@ fn histogram(ui: &mut egui::Ui, rings: &[FinalRing], mean: bool, include_edge: b
     let d: Vec<f64> = rings
         .iter()
         .filter(|g| include_edge || !g.at_edge)
-        .map(|g| if mean { g.shape.as_ref().map(|s| s.d_mean_nm).unwrap_or(g.d_center_nm) } else { g.d_center_nm })
+        .map(|g| {
+            if mean {
+                g.shape
+                    .as_ref()
+                    .map(|s| s.d_mean_nm)
+                    .unwrap_or(g.d_center_nm)
+            } else {
+                g.d_center_nm
+            }
+        })
         .filter(|v| v.is_finite())
         .collect();
     if d.is_empty() {
@@ -1396,7 +1690,10 @@ fn histogram(ui: &mut egui::Ui, rings: &[FinalRing], mean: bool, include_edge: b
     let med = oignon_frit::stats::median(&d);
     let q1 = oignon_frit::stats::percentile(&d, 25.0);
     let q3 = oignon_frit::stats::percentile(&d, 75.0);
-    ui.small(format!("n = {} · median {med:.2} nm · IQR {q1:.2}–{q3:.2} nm", d.len()));
+    ui.small(format!(
+        "n = {} · median {med:.2} nm · IQR {q1:.2}–{q3:.2} nm",
+        d.len()
+    ));
     let lo = d.iter().cloned().fold(f64::INFINITY, f64::min);
     let hi = d.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let nb = ((d.len() as f64).sqrt().ceil() as usize).clamp(8, 40);
@@ -1406,13 +1703,19 @@ fn histogram(ui: &mut egui::Ui, rings: &[FinalRing], mean: bool, include_edge: b
         let k = (((v - lo) / bw) as usize).min(nb - 1);
         counts[k] += 1;
     }
-    let bars: Vec<Bar> = counts.iter().enumerate().map(|(k, &c)| Bar::new(lo + (k as f64 + 0.5) * bw, c as f64).width(bw * 0.95)).collect();
+    let bars: Vec<Bar> = counts
+        .iter()
+        .enumerate()
+        .map(|(k, &c)| Bar::new(lo + (k as f64 + 0.5) * bw, c as f64).width(bw * 0.95))
+        .collect();
     Plot::new("rings_hist")
         .height(150.0)
         .allow_scroll(false)
         .x_axis_label("diameter (nm)")
         .y_axis_label("count")
-        .show(ui, |p| p.bar_chart(BarChart::new("diameter", bars).color(GREEN)));
+        .show(ui, |p| {
+            p.bar_chart(BarChart::new("diameter", bars).color(GREEN))
+        });
 }
 
 /// Image with the final rings drawn (2× nearest upscale, at least 1024 px wide).
@@ -1426,7 +1729,11 @@ fn overlay_png(t: &Tune, rings: &[FinalRing], path: &Path) -> Result<(), String>
     for y in 0..oh {
         for x in 0..ow {
             let i = ((y / k) * w + x / k) * 4;
-            img.put_pixel(x as u32, y as u32, image::Rgba([rgba[i], rgba[i + 1], rgba[i + 2], 255]));
+            img.put_pixel(
+                x as u32,
+                y as u32,
+                image::Rgba([rgba[i], rgba[i + 1], rgba[i + 2], 255]),
+            );
         }
     }
     let mut plot = |x: f64, y: f64, c: [u8; 4]| {
@@ -1448,15 +1755,24 @@ fn overlay_png(t: &Tune, rings: &[FinalRing], path: &Path) -> Result<(), String>
         let n = (r * 8.0).max(64.0) as usize;
         for i in 0..n {
             let th = i as f64 * std::f64::consts::TAU / n as f64;
-            plot((g.x_px + 0.5) * kf + r * th.cos(), (g.y_px + 0.5) * kf + r * th.sin(), c);
+            plot(
+                (g.x_px + 0.5) * kf + r * th.cos(),
+                (g.y_px + 0.5) * kf + r * th.sin(),
+                c,
+            );
         }
         if let Some(s) = &g.shape {
             for i in 0..n {
                 let th = i as f64 * std::f64::consts::TAU / n as f64;
                 let rr = s.radius_at(th) * kf;
-                plot((s.x_px + 0.5) * kf + rr * th.cos(), (s.y_px + 0.5) * kf + rr * th.sin(), [255, 255, 255, 255]);
+                plot(
+                    (s.x_px + 0.5) * kf + rr * th.cos(),
+                    (s.y_px + 0.5) * kf + rr * th.sin(),
+                    [255, 255, 255, 255],
+                );
             }
         }
     }
-    img.save(path).map_err(|e| format!("{}: {e}", path.display()))
+    img.save(path)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }

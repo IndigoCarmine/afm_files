@@ -30,14 +30,22 @@ pub fn remove_small_objects(m: &Mask, max_size: usize) -> Mask {
 /// 1 = removable in the first sub-iteration, 2 = in the second, 3 = in both. (Recovered from skimage 0.26 by
 /// matching its output; it reproduces `skeletonize` exactly on random images exercising all 256 patterns.)
 const SKEL_LUT: [u8; 256] = [
-    0, 0, 0, 1, 0, 0, 1, 3, 0, 0, 3, 1, 1, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 3, 0, 3, 3, //
-    0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 2, 2, //
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, //
-    2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 3, 0, 2, 0, //
-    0, 0, 3, 1, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, //
-    3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, //
-    2, 3, 1, 3, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, //
-    2, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 0, 1, 0, 0, 0, 0, 2, 2, 0, 0, 2, 0, 0, 0, //
+    0, 0, 0, 1, 0, 0, 1, 3, 0, 0, 3, 1, 1, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 3, 0, 3,
+    3, //
+    0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 2,
+    2, //
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, //
+    2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 3, 0, 2,
+    0, //
+    0, 0, 3, 1, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, //
+    3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, //
+    2, 3, 1, 3, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, //
+    2, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 0, 1, 0, 0, 0, 0, 2, 2, 0, 0, 2, 0, 0,
+    0, //
 ];
 
 /// `skimage.morphology.skeletonize(m)` for a 2-D image (Zhang–Suen thinning as skimage implements it).
@@ -109,13 +117,21 @@ pub fn hough_circle(m: &Mask, radii: &[usize], normalize: bool) -> Vec<Grid> {
     let (w, h) = (m.w as i64, m.h as i64);
     // np.nonzero order (row-major)
     let pts: Vec<(i64, i64)> = (0..m.h)
-        .flat_map(|y| (0..m.w).filter(move |&x| m.data[y * m.w + x]).map(move |x| (x as i64, y as i64)))
+        .flat_map(|y| {
+            (0..m.w)
+                .filter(move |&x| m.data[y * m.w + x])
+                .map(move |x| (x as i64, y as i64))
+        })
         .collect();
     radii
         .par_iter()
         .map(|&rad| {
             let (cy, cx) = circle_perimeter(rad as i64);
-            let incr = if normalize { 1.0 / cx.len() as f64 } else { 1.0 };
+            let incr = if normalize {
+                1.0 / cx.len() as f64
+            } else {
+                1.0
+            };
             let mut acc = Grid::new(m.w, m.h);
             for &(px, py) in &pts {
                 for c in 0..cx.len() {
@@ -142,7 +158,11 @@ fn max_filter1d(g: &Grid, d: usize, along_y: bool) -> Grid {
             let mut m = f64::NEG_INFINITY;
             for o in -d..=d {
                 let (xx, yy) = if along_y { (x, y + o) } else { (x + o, y) };
-                let v = if xx < 0 || yy < 0 || xx >= w || yy >= h { 0.0 } else { g.data[(yy * w + xx) as usize] };
+                let v = if xx < 0 || yy < 0 || xx >= w || yy >= h {
+                    0.0
+                } else {
+                    g.data[(yy * w + xx) as usize]
+                };
                 if v > m {
                     m = v;
                 }
@@ -154,12 +174,22 @@ fn max_filter1d(g: &Grid, d: usize, along_y: bool) -> Grid {
 }
 
 /// `skimage.feature.peak._prominent_peaks(img, min_xdistance, min_ydistance, threshold)` → `[(value, x, y)]`.
-pub fn prominent_peaks(img: &Grid, min_xd: usize, min_yd: usize, threshold: f64) -> Vec<(f64, usize, usize)> {
+pub fn prominent_peaks(
+    img: &Grid,
+    min_xd: usize,
+    min_yd: usize,
+    threshold: f64,
+) -> Vec<(f64, usize, usize)> {
     let (rows, cols) = (img.h as isize, img.w as isize);
     let mut img_max = max_filter1d(&max_filter1d(img, min_yd, true), min_xd, false);
     let mask = Mask::from_fn(img.w, img.h, |x, y| {
         let i = y * img.w + x;
-        let v = img.data[i] * if img.data[i] == img_max.data[i] { 1.0 } else { 0.0 };
+        let v = img.data[i]
+            * if img.data[i] == img_max.data[i] {
+                1.0
+            } else {
+                0.0
+            };
         v > threshold
     });
     let (lab, n) = label(&mask, true);
@@ -185,7 +215,11 @@ pub fn prominent_peaks(img: &Grid, min_xd: usize, min_yd: usize, threshold: f64)
     }
     // sorted(props, key=intensity_max)[::-1]: stable ascending sort, then reversed
     let mut order: Vec<usize> = (1..=n).collect();
-    order.sort_by(|&a, &b| imax[a].partial_cmp(&imax[b]).unwrap_or(std::cmp::Ordering::Equal));
+    order.sort_by(|&a, &b| {
+        imax[a]
+            .partial_cmp(&imax[b])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     order.reverse();
     let mut out = vec![];
     for l in order {
@@ -234,7 +268,10 @@ pub fn hough_circle_peaks(
     total_num_peaks: usize,
     normalize: bool,
 ) -> Vec<(f64, usize, usize, usize)> {
-    let per: Vec<Vec<(f64, usize, usize)>> = hs.par_iter().map(|h| prominent_peaks(h, min_xd, min_yd, threshold)).collect();
+    let per: Vec<Vec<(f64, usize, usize)>> = hs
+        .par_iter()
+        .map(|h| prominent_peaks(h, min_xd, min_yd, threshold))
+        .collect();
     let mut all: Vec<(f64, usize, usize, usize)> = vec![];
     for (p, &r) in per.iter().zip(radii) {
         for &(a, x, y) in p {
@@ -243,7 +280,11 @@ pub fn hough_circle_peaks(
     }
     let key = |t: &(f64, usize, usize, usize)| if normalize { t.0 / t.3 as f64 } else { t.0 };
     let mut idx: Vec<usize> = (0..all.len()).collect();
-    idx.sort_by(|&a, &b| key(&all[a]).partial_cmp(&key(&all[b])).unwrap_or(std::cmp::Ordering::Equal));
+    idx.sort_by(|&a, &b| {
+        key(&all[a])
+            .partial_cmp(&key(&all[b]))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     idx.reverse();
     let sorted: Vec<_> = idx.iter().map(|&i| all[i]).collect();
     let tnp = total_num_peaks.min(sorted.len());
@@ -253,9 +294,12 @@ pub fn hough_circle_peaks(
     // label_distant_points
     let n = sorted.len();
     let cell = (min_xd.max(min_yd) + 1) as i64;
-    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
     for (i, t) in sorted.iter().enumerate() {
-        grid.entry((t.1 as i64 / cell, t.2 as i64 / cell)).or_default().push(i);
+        grid.entry((t.1 as i64 / cell, t.2 as i64 / cell))
+            .or_default()
+            .push(i);
     }
     let mut is_neighbor = vec![false; n];
     let mut n_pts = 0usize;
@@ -281,5 +325,10 @@ pub fn hough_circle_peaks(
             n_pts += 1;
         }
     }
-    sorted.into_iter().zip(is_neighbor).filter(|(_, nb)| !nb).map(|(t, _)| t).collect()
+    sorted
+        .into_iter()
+        .zip(is_neighbor)
+        .filter(|(_, nb)| !nb)
+        .map(|(t, _)| t)
+        .collect()
 }

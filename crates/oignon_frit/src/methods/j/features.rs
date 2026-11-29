@@ -6,7 +6,9 @@
 //! any pixel set.
 
 use crate::grid::{Grid, Mask, Mode};
-use crate::ndimage::gaussian::{gaussian_filter, gaussian_filter_order, gaussian_gradient_magnitude, gaussian_laplace};
+use crate::ndimage::gaussian::{
+    gaussian_filter, gaussian_filter_order, gaussian_gradient_magnitude, gaussian_laplace,
+};
 use crate::ndimage::morph::{grey_closing_disk, grey_opening_disk};
 use crate::ndimage::rank::uniform_filter;
 use crate::ndimage::spline::linear_at;
@@ -34,9 +36,22 @@ pub fn feature_names() -> Vec<String> {
     let mut n = vec![];
     for r in RHO_NM {
         let r = fmt(r);
-        n.extend([format!("cmin_{r}"), format!("cq3_{r}"), format!("cmean_{r}"), format!("out_{r}")]);
+        n.extend([
+            format!("cmin_{r}"),
+            format!("cq3_{r}"),
+            format!("cmean_{r}"),
+            format!("out_{r}"),
+        ]);
     }
-    for s in ["cq3_max", "cq3_arg_nm", "cmin_max", "cmean_max", "cmean_arg_nm", "cq3_max_s", "cmin_max_s"] {
+    for s in [
+        "cq3_max",
+        "cq3_arg_nm",
+        "cmin_max",
+        "cmean_max",
+        "cmean_arg_nm",
+        "cq3_max_s",
+        "cmin_max_s",
+    ] {
         n.push(s.to_string());
     }
     n.extend(LOG_NM.iter().map(|&s| format!("log_{}", fmt(s))));
@@ -187,7 +202,9 @@ impl FeatureMaps {
                 k -= HESS_NM.len();
                 if k < 2 {
                     let sn = [1.5, 3.0][k];
-                    return vec![f32img(&gaussian_gradient_magnitude(z, sn / f, m).map(|v| v * f))];
+                    return vec![f32img(
+                        &gaussian_gradient_magnitude(z, sn / f, m).map(|v| v * f),
+                    )];
                 }
                 k -= 2;
                 if k < BTH_NM.len() {
@@ -223,7 +240,12 @@ impl FeatureMaps {
         let b5s = cols.remove(bth0 + 2);
         cols.insert(bth0 + BTH_NM.len(), b5s);
         assert_eq!(cols.len(), N_MAP_COLS);
-        Self { w: zs.w, cols, s, off: RingOffsets::new(f) }
+        Self {
+            w: zs.w,
+            cols,
+            s,
+            off: RingOffsets::new(f),
+        }
     }
 
     /// The 65 features at pixel (x, y) (float32 as j.py returns them).
@@ -243,9 +265,11 @@ impl FeatureMaps {
     /// Features at the given pixel indices (`y * w + x`), row-major `n × 65`.
     pub fn rows(&self, z: &Grid, idx: &[usize]) -> Vec<f32> {
         let mut out = vec![0.0f32; idx.len() * N_FEATURES];
-        out.par_chunks_mut(N_FEATURES).zip(idx.par_iter()).for_each(|(o, &i)| {
-            self.row(z, i % self.w, i / self.w, o);
-        });
+        out.par_chunks_mut(N_FEATURES)
+            .zip(idx.par_iter())
+            .for_each(|(o, &i)| {
+                self.row(z, i % self.w, i / self.w, o);
+            });
         out
     }
 }
@@ -266,7 +290,10 @@ pub fn features(zs: &Grid, sigma: f64, nm_per_px: f64, mask: Option<&Mask>) -> V
 pub fn candidate_mask(zs: &Grid, nm_per_px: f64) -> Mask {
     let f = nm_per_px;
     let th = linspace(0.0, 2.0 * std::f64::consts::PI, 8, false);
-    let offs: Vec<Vec<(f64, f64)>> = [2.5, 4.0, 6.0].iter().map(|&rho: &f64| shifts((rho / f).max(1.0), &th)).collect();
+    let offs: Vec<Vec<(f64, f64)>> = [2.5, 4.0, 6.0]
+        .iter()
+        .map(|&rho: &f64| shifts((rho / f).max(1.0), &th))
+        .collect();
     let (w, h) = (zs.w, zs.h);
     let mut data = vec![false; w * h];
     data.par_chunks_mut(w).enumerate().for_each(|(y, row)| {

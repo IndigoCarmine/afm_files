@@ -37,7 +37,10 @@ fn soft_l1(f: &[f64], c: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 }
 
 fn soft_l1_cost(f: &[f64], c: f64) -> f64 {
-    let s: f64 = f.iter().map(|&v| 2.0 * ((1.0 + (v / c).powi(2)).sqrt() - 1.0)).sum();
+    let s: f64 = f
+        .iter()
+        .map(|&v| 2.0 * ((1.0 + (v / c).powi(2)).sqrt() - 1.0))
+        .sum();
     0.5 * c * c * s
 }
 
@@ -68,16 +71,22 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 }
 
 fn jt_f(j: &DMatrix<f64>, f: &[f64]) -> Vec<f64> {
-    (0..j.ncols()).map(|k| (0..j.nrows()).map(|i| j[(i, k)] * f[i]).sum()).collect()
+    (0..j.ncols())
+        .map(|k| (0..j.nrows()).map(|i| j[(i, k)] * f[i]).sum())
+        .collect()
 }
 
 fn j_s(j: &DMatrix<f64>, s: &[f64]) -> Vec<f64> {
-    (0..j.nrows()).map(|i| (0..j.ncols()).map(|k| j[(i, k)] * s[k]).sum()).collect()
+    (0..j.nrows())
+        .map(|i| (0..j.ncols()).map(|k| j[(i, k)] * s[k]).sum())
+        .collect()
 }
 
 /// `compute_jac_scale`: column norms (inverse scale), never below the previous ones.
 fn jac_scale(j: &DMatrix<f64>, old_inv: Option<&[f64]>) -> (Vec<f64>, Vec<f64>) {
-    let mut inv: Vec<f64> = (0..j.ncols()).map(|k| j.column(k).iter().map(|a| a * a).sum::<f64>().sqrt()).collect();
+    let mut inv: Vec<f64> = (0..j.ncols())
+        .map(|k| j.column(k).iter().map(|a| a * a).sum::<f64>().sqrt())
+        .collect();
     match old_inv {
         None => {
             for v in inv.iter_mut() {
@@ -115,7 +124,10 @@ fn cl_scaling(x: &[f64], g: &[f64], lb: &[f64], ub: &[f64]) -> (Vec<f64>, Vec<f6
 }
 
 fn in_bounds(x: &[f64], lb: &[f64], ub: &[f64]) -> bool {
-    x.iter().zip(lb).zip(ub).all(|((&v, &l), &u)| v >= l && v <= u)
+    x.iter()
+        .zip(lb)
+        .zip(ub)
+        .all(|((&v, &l), &u)| v >= l && v <= u)
 }
 
 /// `step_size_to_bound`: (min step, hits = ±1 where that bound is reached first).
@@ -129,7 +141,13 @@ fn step_size_to_bound(x: &[f64], s: &[f64], lb: &[f64], ub: &[f64]) -> (f64, Vec
     }
     let m = steps.iter().cloned().fold(f64::INFINITY, f64::min);
     let hits = (0..n)
-        .map(|i| if steps[i] == m { (s[i] > 0.0) as i32 - (s[i] < 0.0) as i32 } else { 0 })
+        .map(|i| {
+            if steps[i] == m {
+                (s[i] > 0.0) as i32 - (s[i] < 0.0) as i32
+            } else {
+                0
+            }
+        })
         .collect();
     (m, hits)
 }
@@ -153,7 +171,13 @@ fn intersect_trust_region(x: &[f64], s: &[f64], delta: f64) -> Option<(f64, f64)
 }
 
 /// `build_quadratic_1d` along `s` (from `s0` if given): (a, b, c).
-fn build_quadratic_1d(j: &DMatrix<f64>, g: &[f64], s: &[f64], diag: &[f64], s0: Option<&[f64]>) -> (f64, f64, f64) {
+fn build_quadratic_1d(
+    j: &DMatrix<f64>,
+    g: &[f64],
+    s: &[f64],
+    diag: &[f64],
+    s0: Option<&[f64]>,
+) -> (f64, f64, f64) {
     let v = j_s(j, s);
     let mut a = dot(&v, &v);
     a += s.iter().zip(diag).map(|(x, d)| x * d * x).sum::<f64>();
@@ -164,7 +188,12 @@ fn build_quadratic_1d(j: &DMatrix<f64>, g: &[f64], s: &[f64], diag: &[f64], s0: 
         let u = j_s(j, s0);
         b += dot(&u, &v);
         c = 0.5 * dot(&u, &u) + dot(g, s0);
-        b += s0.iter().zip(diag).zip(s).map(|((x, d), y)| x * d * y).sum::<f64>();
+        b += s0
+            .iter()
+            .zip(diag)
+            .zip(s)
+            .map(|((x, d), y)| x * d * y)
+            .sum::<f64>();
         c += 0.5 * s0.iter().zip(diag).map(|(x, d)| x * d * x).sum::<f64>();
     }
     (a, b, c)
@@ -196,7 +225,15 @@ fn evaluate_quadratic(j: &DMatrix<f64>, g: &[f64], s: &[f64], diag: &[f64]) -> f
 }
 
 /// `solve_lsq_trust_region` (Moré's algorithm on the SVD): (p, alpha).
-fn solve_tr(n: usize, m: usize, uf: &[f64], s: &[f64], v: &DMatrix<f64>, delta: f64, initial_alpha: f64) -> (Vec<f64>, f64) {
+fn solve_tr(
+    n: usize,
+    m: usize,
+    uf: &[f64],
+    s: &[f64],
+    v: &DMatrix<f64>,
+    delta: f64,
+    initial_alpha: f64,
+) -> (Vec<f64>, f64) {
     let suf: Vec<f64> = s.iter().zip(uf).map(|(a, b)| a * b).collect();
     let phi_d = |alpha: f64| -> (f64, f64) {
         let mut pn = 0.0;
@@ -209,10 +246,16 @@ fn solve_tr(n: usize, m: usize, uf: &[f64], s: &[f64], v: &DMatrix<f64>, delta: 
         let pn = pn.sqrt();
         (pn - delta, -d3 / pn)
     };
-    let full_rank = if m >= n { s[n - 1] > EPS * m as f64 * s[0] } else { false };
+    let full_rank = if m >= n {
+        s[n - 1] > EPS * m as f64 * s[0]
+    } else {
+        false
+    };
     if full_rank {
         let w: Vec<f64> = (0..n).map(|k| uf[k] / s[k]).collect();
-        let p: Vec<f64> = (0..n).map(|i| -(0..n).map(|k| v[(i, k)] * w[k]).sum::<f64>()).collect();
+        let p: Vec<f64> = (0..n)
+            .map(|i| -(0..n).map(|k| v[(i, k)] * w[k]).sum::<f64>())
+            .collect();
         if norm(&p) <= delta {
             return (p, 0.0);
         }
@@ -246,7 +289,9 @@ fn solve_tr(n: usize, m: usize, uf: &[f64], s: &[f64], v: &DMatrix<f64>, delta: 
         }
     }
     let w: Vec<f64> = (0..n).map(|k| suf[k] / (s[k] * s[k] + alpha)).collect();
-    let mut p: Vec<f64> = (0..n).map(|i| -(0..n).map(|k| v[(i, k)] * w[k]).sum::<f64>()).collect();
+    let mut p: Vec<f64> = (0..n)
+        .map(|i| -(0..n).map(|k| v[(i, k)] * w[k]).sum::<f64>())
+        .collect();
     let pn = norm(&p);
     for a in p.iter_mut() {
         *a *= delta / pn;
@@ -255,7 +300,13 @@ fn solve_tr(n: usize, m: usize, uf: &[f64], s: &[f64], v: &DMatrix<f64>, delta: 
 }
 
 /// `update_tr_radius`: (new Δ, ratio).
-fn update_tr_radius(delta: f64, ared: f64, pred: f64, step_norm: f64, bound_hit: bool) -> (f64, f64) {
+fn update_tr_radius(
+    delta: f64,
+    ared: f64,
+    pred: f64,
+    step_norm: f64,
+    bound_hit: bool,
+) -> (f64, f64) {
     let ratio = if pred > 0.0 {
         ared / pred
     } else if pred == ared && ared == 0.0 {
@@ -378,7 +429,11 @@ where
             v[i] *= scale_inv[i];
         }
     }
-    let mut delta = norm(&(0..n).map(|i| x[i] * scale_inv[i] / v[i].sqrt()).collect::<Vec<_>>());
+    let mut delta = norm(
+        &(0..n)
+            .map(|i| x[i] * scale_inv[i] / v[i].sqrt())
+            .collect::<Vec<_>>(),
+    );
     if delta == 0.0 {
         delta = 1.0;
     }
@@ -418,7 +473,11 @@ where
         let (u, vt) = (svd.u?, svd.v_t?);
         // sort the singular values descending, as LAPACK returns them
         let mut ord: Vec<usize> = (0..n).collect();
-        ord.sort_by(|&a, &b| svd.singular_values[b].partial_cmp(&svd.singular_values[a]).unwrap_or(std::cmp::Ordering::Equal));
+        ord.sort_by(|&a, &b| {
+            svd.singular_values[b]
+                .partial_cmp(&svd.singular_values[a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let s: Vec<f64> = ord.iter().map(|&k| svd.singular_values[k]).collect();
         let mut vmat = DMatrix::<f64>::zeros(n, n);
         let mut uf = vec![0.0; n];
@@ -441,7 +500,8 @@ where
             let (p_h, a_new) = solve_tr(n, m, &uf, &s, &vmat, delta, alpha);
             alpha = a_new;
             let p: Vec<f64> = (0..n).map(|i| d[i] * p_h[i]).collect();
-            let (step, step_h, pred) = select_step(&x, &j_h, &diag_h, &g_h, p, p_h, &d, delta, lb, ub, theta);
+            let (step, step_h, pred) =
+                select_step(&x, &j_h, &diag_h, &g_h, p, p_h, &d, delta, lb, ub, theta);
             let xs: Vec<f64> = (0..n).map(|i| x[i] + step[i]).collect();
             x_new = make_strictly_feasible(&xs, lb, ub, 0.0);
             let fr = fun(&x_new);
@@ -454,7 +514,13 @@ where
             cost_new = soft_l1_cost(&fr, f_scale);
             f_new_raw = fr;
             actual_reduction = cost - cost_new;
-            let (delta_new, ratio) = update_tr_radius(delta, actual_reduction, pred, step_h_norm, step_h_norm > 0.95 * delta);
+            let (delta_new, ratio) = update_tr_radius(
+                delta,
+                actual_reduction,
+                pred,
+                step_h_norm,
+                step_h_norm > 0.95 * delta,
+            );
             let step_norm = norm(&step);
             status = check_termination(actual_reduction, cost, step_norm, norm(&x), ratio);
             if status.is_some() {
@@ -474,7 +540,11 @@ where
             scale_inv = si;
         }
     }
-    Some(LsqResult { x, nfev, status: status.unwrap_or(0) })
+    Some(LsqResult {
+        x,
+        nfev,
+        status: status.unwrap_or(0),
+    })
 }
 
 /// `select_step` of trf.py: the best of the (truncated) trust-region step, its reflection and the
@@ -512,12 +582,18 @@ fn select_step(
         p_h[i] *= p_stride;
     }
     let x_on_bound: Vec<f64> = (0..n).map(|i| x[i] + p[i]).collect();
-    let to_tr = intersect_trust_region(&p_h, &r_h, delta).map(|t| t.1).unwrap_or(0.0);
+    let to_tr = intersect_trust_region(&p_h, &r_h, delta)
+        .map(|t| t.1)
+        .unwrap_or(0.0);
     let (to_bound, _) = step_size_to_bound(&x_on_bound, &r, lb, ub);
     let r_stride = to_bound.min(to_tr);
     let (r_lo, r_hi) = if r_stride > 0.0 {
         let lo = (1.0 - theta) * p_stride / r_stride;
-        let hi = if r_stride == to_bound { theta * to_bound } else { to_tr };
+        let hi = if r_stride == to_bound {
+            theta * to_bound
+        } else {
+            to_tr
+        };
         (lo, hi)
     } else {
         (0.0, -1.0)
@@ -543,7 +619,11 @@ fn select_step(
     let mut ag: Vec<f64> = (0..n).map(|i| d[i] * ag_h[i]).collect();
     let to_tr = delta / norm(&ag_h);
     let (to_bound, _) = step_size_to_bound(x, &ag, lb, ub);
-    let ag_stride = if to_bound < to_tr { theta * to_bound } else { to_tr };
+    let ag_stride = if to_bound < to_tr {
+        theta * to_bound
+    } else {
+        to_tr
+    };
     let (a, b, _) = build_quadratic_1d(j_h, g_h, &ag_h, diag_h, None);
     let (ag_stride, ag_value) = minimize_quadratic_1d(a, b, 0.0, ag_stride, 0.0);
     for i in 0..n {
@@ -569,7 +649,12 @@ mod tests {
         let t: Vec<f64> = (0..30).map(|i| i as f64 * 0.2).collect();
         let mut y: Vec<f64> = t.iter().map(|&t| 2.0 * (-0.7 * t).exp() + 0.1).collect();
         y[5] += 1.0;
-        let fun = |p: &[f64]| t.iter().zip(&y).map(|(&t, &y)| p[0] * (-p[1] * t).exp() + p[2] - y).collect::<Vec<_>>();
+        let fun = |p: &[f64]| {
+            t.iter()
+                .zip(&y)
+                .map(|(&t, &y)| p[0] * (-p[1] * t).exp() + p[2] - y)
+                .collect::<Vec<_>>()
+        };
         let jac = |p: &[f64]| {
             let mut j = DMatrix::zeros(t.len(), 3);
             for (i, &t) in t.iter().enumerate() {
@@ -580,10 +665,34 @@ mod tests {
             }
             j
         };
-        let r = least_squares(fun, jac, &[1.0, 0.1, 0.0], &[0.0, 0.0, -1.0], &[10.0, 5.0, 1.0], 0.1, 200).unwrap();
-        assert!((r.x[0] - 2.0).abs() < 0.05 && (r.x[1] - 0.7).abs() < 0.05 && (r.x[2] - 0.1).abs() < 0.05, "{:?}", r.x);
+        let r = least_squares(
+            fun,
+            jac,
+            &[1.0, 0.1, 0.0],
+            &[0.0, 0.0, -1.0],
+            &[10.0, 5.0, 1.0],
+            0.1,
+            200,
+        )
+        .unwrap();
+        assert!(
+            (r.x[0] - 2.0).abs() < 0.05
+                && (r.x[1] - 0.7).abs() < 0.05
+                && (r.x[2] - 0.1).abs() < 0.05,
+            "{:?}",
+            r.x
+        );
         // an upper bound below the optimum: the solution sits on it
-        let r = least_squares(fun, jac, &[1.0, 0.1, 0.0], &[0.0, 0.0, -1.0], &[10.0, 0.5, 1.0], 0.1, 200).unwrap();
+        let r = least_squares(
+            fun,
+            jac,
+            &[1.0, 0.1, 0.0],
+            &[0.0, 0.0, -1.0],
+            &[10.0, 0.5, 1.0],
+            0.1,
+            200,
+        )
+        .unwrap();
         assert!((r.x[1] - 0.5).abs() < 1e-3, "{:?}", r.x);
     }
 }

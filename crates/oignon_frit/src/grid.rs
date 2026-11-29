@@ -60,11 +60,19 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(w: usize, h: usize) -> Self {
-        Self { w, h, data: vec![0.0; w * h] }
+        Self {
+            w,
+            h,
+            data: vec![0.0; w * h],
+        }
     }
 
     pub fn filled(w: usize, h: usize, v: f64) -> Self {
-        Self { w, h, data: vec![v; w * h] }
+        Self {
+            w,
+            h,
+            data: vec![v; w * h],
+        }
     }
 
     pub fn from_vec(w: usize, h: usize, data: Vec<f64>) -> Self {
@@ -114,12 +122,25 @@ impl Grid {
     }
 
     pub fn map(&self, f: impl Fn(f64) -> f64) -> Self {
-        Self { w: self.w, h: self.h, data: self.data.iter().map(|&v| f(v)).collect() }
+        Self {
+            w: self.w,
+            h: self.h,
+            data: self.data.iter().map(|&v| f(v)).collect(),
+        }
     }
 
     pub fn zip_map(&self, o: &Grid, f: impl Fn(f64, f64) -> f64) -> Self {
         assert_eq!((self.w, self.h), (o.w, o.h));
-        Self { w: self.w, h: self.h, data: self.data.iter().zip(&o.data).map(|(&a, &b)| f(a, b)).collect() }
+        Self {
+            w: self.w,
+            h: self.h,
+            data: self
+                .data
+                .iter()
+                .zip(&o.data)
+                .map(|(&a, &b)| f(a, b))
+                .collect(),
+        }
     }
 
     pub fn sub(&self, o: &Grid) -> Self {
@@ -177,11 +198,19 @@ pub struct Mask {
 
 impl Mask {
     pub fn new(w: usize, h: usize) -> Self {
-        Self { w, h, data: vec![false; w * h] }
+        Self {
+            w,
+            h,
+            data: vec![false; w * h],
+        }
     }
 
     pub fn filled(w: usize, h: usize, v: bool) -> Self {
-        Self { w, h, data: vec![v; w * h] }
+        Self {
+            w,
+            h,
+            data: vec![v; w * h],
+        }
     }
 
     pub fn from_fn(w: usize, h: usize, mut f: impl FnMut(usize, usize) -> bool) -> Self {
@@ -195,7 +224,11 @@ impl Mask {
     }
 
     pub fn from_grid(g: &Grid, f: impl Fn(f64) -> bool) -> Self {
-        Self { w: g.w, h: g.h, data: g.data.iter().map(|&v| f(v)).collect() }
+        Self {
+            w: g.w,
+            h: g.h,
+            data: g.data.iter().map(|&v| f(v)).collect(),
+        }
     }
 
     #[inline]
@@ -213,15 +246,37 @@ impl Mask {
     }
 
     pub fn and(&self, o: &Mask) -> Mask {
-        Mask { w: self.w, h: self.h, data: self.data.iter().zip(&o.data).map(|(&a, &b)| a && b).collect() }
+        Mask {
+            w: self.w,
+            h: self.h,
+            data: self
+                .data
+                .iter()
+                .zip(&o.data)
+                .map(|(&a, &b)| a && b)
+                .collect(),
+        }
     }
 
     pub fn or(&self, o: &Mask) -> Mask {
-        Mask { w: self.w, h: self.h, data: self.data.iter().zip(&o.data).map(|(&a, &b)| a || b).collect() }
+        Mask {
+            w: self.w,
+            h: self.h,
+            data: self
+                .data
+                .iter()
+                .zip(&o.data)
+                .map(|(&a, &b)| a || b)
+                .collect(),
+        }
     }
 
     pub fn not(&self) -> Mask {
-        Mask { w: self.w, h: self.h, data: self.data.iter().map(|&a| !a).collect() }
+        Mask {
+            w: self.w,
+            h: self.h,
+            data: self.data.iter().map(|&a| !a).collect(),
+        }
     }
 }
 
@@ -235,7 +290,11 @@ pub struct Labels {
 
 impl Labels {
     pub fn new(w: usize, h: usize) -> Self {
-        Self { w, h, data: vec![0; w * h] }
+        Self {
+            w,
+            h,
+            data: vec![0; w * h],
+        }
     }
 
     #[inline]
@@ -251,11 +310,15 @@ mod tests {
     #[test]
     fn modes_match_scipy() {
         // n = 4: abcd = 0123
-        let r: Vec<_> = (-4..8).map(|i| Mode::Reflect.index(i, 4).unwrap()).collect();
+        let r: Vec<_> = (-4..8)
+            .map(|i| Mode::Reflect.index(i, 4).unwrap())
+            .collect();
         assert_eq!(r, vec![3, 2, 1, 0, 0, 1, 2, 3, 3, 2, 1, 0]);
         let m: Vec<_> = (-3..7).map(|i| Mode::Mirror.index(i, 4).unwrap()).collect();
         assert_eq!(m, vec![3, 2, 1, 0, 1, 2, 3, 2, 1, 0]);
-        let n: Vec<_> = (-2..6).map(|i| Mode::Nearest.index(i, 4).unwrap()).collect();
+        let n: Vec<_> = (-2..6)
+            .map(|i| Mode::Nearest.index(i, 4).unwrap())
+            .collect();
         assert_eq!(n, vec![0, 0, 0, 1, 2, 3, 3, 3]);
         assert_eq!(Mode::Constant.index(-1, 4), None);
     }

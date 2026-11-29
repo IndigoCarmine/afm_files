@@ -15,7 +15,11 @@ fn prim(name: &str) -> (Vec<usize>, Vec<f64>) {
 
 fn mask(name: &str) -> Mask {
     let (s, d) = prim(name);
-    Mask { w: s[1], h: s[0], data: d.iter().map(|&v| v != 0.0).collect() }
+    Mask {
+        w: s[1],
+        h: s[0],
+        data: d.iter().map(|&v| v != 0.0).collect(),
+    }
 }
 
 #[test]
@@ -55,7 +59,15 @@ fn hough_circle_and_peaks_match_skimage() {
     let hw: Vec<Grid> = hs
         .iter()
         .zip(&radii)
-        .map(|(g, &r)| g.map(|v| if v >= 0.33 { v * (r as f64 / w0).sqrt() } else { 0.0 }))
+        .map(|(g, &r)| {
+            g.map(|v| {
+                if v >= 0.33 {
+                    v * (r as f64 / w0).sqrt()
+                } else {
+                    0.0
+                }
+            })
+        })
         .collect();
     let peaks = skimage::hough_circle_peaks(&hw, &radii, 3, 3, 1e-9, 10000, false);
     let (s, d) = prim("hough_peaks");
@@ -63,7 +75,11 @@ fn hough_circle_and_peaks_match_skimage() {
     assert_eq!(peaks.len(), n, "{peaks:?}");
     for (k, p) in peaks.iter().enumerate() {
         assert!((p.0 - d[k]).abs() < 1e-12, "{k}: {p:?}");
-        assert_eq!((p.1 as f64, p.2 as f64, p.3 as f64), (d[n + k], d[2 * n + k], d[3 * n + k]), "{k}");
+        assert_eq!(
+            (p.1 as f64, p.2 as f64, p.3 as f64),
+            (d[n + k], d[2 * n + k], d[3 * n + k]),
+            "{k}"
+        );
     }
 }
 
@@ -77,7 +93,9 @@ fn hessian_matches_skimage() {
         assert_close("Hrr", &hrr.data, &want[..n], 1e-10);
         assert_close("Hrc", &hrc.data, &want[n..2 * n], 1e-10);
         assert_close("Hcc", &hcc.data, &want[2 * n..3 * n], 1e-10);
-        let (l1, l2): (Vec<f64>, Vec<f64>) = (0..n).map(|i| ridge::eigvals(hrr.data[i], hrc.data[i], hcc.data[i])).unzip();
+        let (l1, l2): (Vec<f64>, Vec<f64>) = (0..n)
+            .map(|i| ridge::eigvals(hrr.data[i], hrc.data[i], hcc.data[i]))
+            .unzip();
         assert_close("l1", &l1, &want[3 * n..4 * n], 1e-10);
         assert_close("l2", &l2, &want[4 * n..], 1e-10);
     }
@@ -87,8 +105,20 @@ fn hessian_matches_skimage() {
 fn numpy_rng_reproduced() {
     // np.random.PCG64(12345).random_raw(3) and default_rng(12345).standard_normal(8)
     let mut g = nprand::Pcg64::new(12345);
-    assert_eq!([g.next_u64(), g.next_u64(), g.next_u64()], [0x3a32b18db2ffc19d, 0x51171315c9e4c4de, 0xcc2024823444efd9]);
-    let want = [-1.42382504, 1.26372846, -0.87066174, -0.25917323, -0.07534331, -0.74088465, -1.3677927, 0.6488928];
+    assert_eq!(
+        [g.next_u64(), g.next_u64(), g.next_u64()],
+        [0x3a32b18db2ffc19d, 0x51171315c9e4c4de, 0xcc2024823444efd9]
+    );
+    let want = [
+        -1.42382504,
+        1.26372846,
+        -0.87066174,
+        -0.25917323,
+        -0.07534331,
+        -0.74088465,
+        -1.3677927,
+        0.6488928,
+    ];
     let got = nprand::standard_normal(12345, 8);
     for (a, b) in got.iter().zip(want) {
         assert!((a - b).abs() < 1e-8, "{got:?}");
@@ -105,7 +135,11 @@ fn ridge_noise_scale_matches_numpy() {
     // afmdb's value for the default scales at 1.953125 nm/px (noise from default_rng(12345))
     let px = 1.953125;
     let p = b::Params::default();
-    let sig: Vec<f64> = p.ridge_sigmas_nm.iter().map(|s| 0.6f64.max(s / px)).collect();
+    let sig: Vec<f64> = p
+        .ridge_sigmas_nm
+        .iter()
+        .map(|s| 0.6f64.max(s / px))
+        .collect();
     let v = ridge::ridge_noise_scale(&sig, p.ridge_alpha, p.smooth_nm / px);
     println!("noise scale {v} (numpy 0.382457909691038)");
     assert!((v / 0.382457909691038 - 1.0).abs() < 1e-9, "{v}");
@@ -119,9 +153,20 @@ fn run_case(name: &str) {
     let t = Instant::now();
     let out = b::detect_full(&fused, f, &b::Params::default());
     let secs = t.elapsed().as_secs_f64();
-    let got: Vec<Xyd> = out.result.rings.iter().map(|r| (r.x_px, r.y_px, r.d_center_nm)).collect();
+    let got: Vec<Xyd> = out
+        .result
+        .rings
+        .iter()
+        .map(|r| (r.x_px, r.y_px, r.d_center_nm))
+        .collect();
     let a = agreement(&got, &want, f);
-    println!("{name}: {:.2} s, {:?}, rejected {}, σ {} (py {sigma_want})", secs, out.stats, out.result.rejected.len(), out.result.sigma_nm);
+    println!(
+        "{name}: {:.2} s, {:?}, rejected {}, σ {} (py {sigma_want})",
+        secs,
+        out.stats,
+        out.result.rejected.len(),
+        out.result.sigma_nm
+    );
     println!("{name}: {a:?}");
     assert!((out.result.sigma_nm / sigma_want - 1.0).abs() < 1e-6);
     assert!(a.recall >= 0.85 && a.precision >= 0.85, "{a:?}");
@@ -132,7 +177,10 @@ fn run_case(name: &str) {
     if py.len() == out.rings.len() {
         let mut worst = vec![];
         for (key, get) in [
-            ("d_outer_nm", (|r: &b::Ring| r.d_outer_nm) as fn(&b::Ring) -> f64),
+            (
+                "d_outer_nm",
+                (|r: &b::Ring| r.d_outer_nm) as fn(&b::Ring) -> f64,
+            ),
             ("rim_height_nm", |r| r.rim_height_nm),
             ("dip_nm", |r| r.dip_nm),
             ("axis_ratio", |r| r.axis_ratio),
@@ -141,14 +189,22 @@ fn run_case(name: &str) {
             ("r_center_err_nm", |r| r.r_center_err_nm),
             ("blob_ratio", |r| r.blob_ratio),
         ] {
-            let m = py.iter().zip(&out.rings).map(|(j, r)| (j[key].as_f64().unwrap() - get(r)).abs()).fold(0.0, f64::max);
+            let m = py
+                .iter()
+                .zip(&out.rings)
+                .map(|(j, r)| (j[key].as_f64().unwrap() - get(r)).abs())
+                .fold(0.0, f64::max);
             worst.push((key, m));
         }
         println!("{name}: max |field diff| {worst:?}");
         for (key, m) in worst {
             // r_center_err comes from pinv(JᵀJ) of a sometimes ill-conditioned JᵀJ, and blob_ratio from the
             // early-stopped quick fit: both amplify rounding differences on a few rings
-            let tol = if key == "r_center_err_nm" || key == "blob_ratio" { 0.02 } else { 1e-6 };
+            let tol = if key == "r_center_err_nm" || key == "blob_ratio" {
+                0.02
+            } else {
+                1e-6
+            };
             assert!(m < tol, "{key}: {m}");
         }
     }

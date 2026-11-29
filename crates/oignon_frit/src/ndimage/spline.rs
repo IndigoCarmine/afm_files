@@ -169,7 +169,11 @@ impl Spline {
     /// Coefficients from `spline_filter(g, mode)` without padding: the `prefilter=False` path of afmdb, which
     /// prefilters once and passes the coefficients.
     pub fn from_filtered(g: &Grid, mode: Mode) -> Self {
-        Self { coef: spline_filter(g, mode), mode, pad: 0 }
+        Self {
+            coef: spline_filter(g, mode),
+            mode,
+            pad: 0,
+        }
     }
 
     /// What `map_coordinates(g, ..., order=3, mode=mode)` (default `prefilter=True`) does internally.
@@ -177,9 +181,17 @@ impl Spline {
         if mode == Mode::Nearest {
             let pad = 12;
             let p = g.pad(pad, Mode::Nearest);
-            Self { coef: spline_filter(&p, mode), mode, pad }
+            Self {
+                coef: spline_filter(&p, mode),
+                mode,
+                pad,
+            }
         } else {
-            Self { coef: spline_filter(g, mode), mode, pad: 0 }
+            Self {
+                coef: spline_filter(g, mode),
+                mode,
+                pad: 0,
+            }
         }
     }
 
@@ -193,7 +205,9 @@ impl Spline {
 /// `ndimage.shift(g, (dy, dx), order, mode)`: `out[y, x] = g(y - dy, x - dx)`.
 pub fn shift(g: &Grid, dy: f64, dx: f64, order: usize, mode: Mode) -> Grid {
     match order {
-        1 => Grid::from_fn(g.w, g.h, |x, y| linear_at(g, x as f64 - dx, y as f64 - dy, mode)),
+        1 => Grid::from_fn(g.w, g.h, |x, y| {
+            linear_at(g, x as f64 - dx, y as f64 - dy, mode)
+        }),
         3 => {
             let s = Spline::prefiltered(g, mode);
             Grid::from_fn(g.w, g.h, |x, y| s.at(x as f64 - dx, y as f64 - dy))
@@ -205,8 +219,14 @@ pub fn shift(g: &Grid, dy: f64, dx: f64, order: usize, mode: Mode) -> Grid {
 /// `ndimage.zoom(g, (zy, 1), order=1)` (scipy ≥ 1.6, `grid_mode=False`): only the rows are resampled.
 pub fn zoom_rows_linear(g: &Grid, zy: f64) -> Grid {
     let out_h = ((g.h as f64) * zy).round().max(1.0) as usize;
-    let scale = if out_h > 1 { (g.h as f64 - 1.0) / (out_h as f64 - 1.0) } else { 0.0 };
-    Grid::from_fn(g.w, out_h, |x, y| linear_at(g, x as f64, y as f64 * scale, Mode::Constant))
+    let scale = if out_h > 1 {
+        (g.h as f64 - 1.0) / (out_h as f64 - 1.0)
+    } else {
+        0.0
+    };
+    Grid::from_fn(g.w, out_h, |x, y| {
+        linear_at(g, x as f64, y as f64 * scale, Mode::Constant)
+    })
 }
 
 #[cfg(test)]
@@ -219,13 +239,27 @@ mod tests {
         let b: Vec<f64> = (0..6).map(|i| (i * i) as f64).collect();
         let mut c = b.clone();
         filter1d(&mut c, Mode::Nearest);
-        let want = [-0.12435897, 0.62179487, 3.63717949, 8.82948718, 15.04487179, 26.99102564];
+        let want = [
+            -0.12435897,
+            0.62179487,
+            3.63717949,
+            8.82948718,
+            15.04487179,
+            26.99102564,
+        ];
         for (a, b) in c.iter().zip(want) {
             assert!((a - b).abs() < 1e-7, "{c:?}");
         }
         let mut m = b.clone();
         filter1d(&mut m, Mode::Mirror);
-        let want = [-0.3492823, 0.69856459, 3.55502392, 9.08133971, 14.11961722, 30.44019139];
+        let want = [
+            -0.3492823,
+            0.69856459,
+            3.55502392,
+            9.08133971,
+            14.11961722,
+            30.44019139,
+        ];
         for (a, b) in m.iter().zip(want) {
             assert!((a - b).abs() < 1e-7, "{m:?}");
         }
@@ -237,7 +271,14 @@ mod tests {
         let g = Grid::from_vec(6, 1, b);
         let s = Spline::from_filtered(&g, Mode::Nearest);
         let xs = [-0.51, -0.5, -0.01, 0.0, 5.0, 5.51];
-        let want = [-1.09728265e-01, -1.08814103e-01, -3.69358590e-03, 0.0, 25.0, 2.67567835e+01];
+        let want = [
+            -1.09728265e-01,
+            -1.08814103e-01,
+            -3.69358590e-03,
+            0.0,
+            25.0,
+            2.67567835e+01,
+        ];
         for (&x, w) in xs.iter().zip(want) {
             assert!((s.at(x, 0.0) - w).abs() < 1e-7, "x={x}: {}", s.at(x, 0.0));
         }

@@ -36,7 +36,9 @@ fn seed_sequence_state(entropy: u64, n_words: usize) -> Vec<u32> {
         v ^ (v >> XSHIFT)
     };
     let mix = |x: u32, y: u32| -> u32 {
-        let r = MIX_MULT_L.wrapping_mul(x).wrapping_sub(MIX_MULT_R.wrapping_mul(y));
+        let r = MIX_MULT_L
+            .wrapping_mul(x)
+            .wrapping_sub(MIX_MULT_R.wrapping_mul(y));
         r ^ (r >> XSHIFT)
     };
     let mut pool = [0u32; POOL];
@@ -83,7 +85,10 @@ impl Pcg64 {
         let u = |k: usize| (w[2 * k] as u64 | ((w[2 * k + 1] as u64) << 32)) as u128;
         let initstate = (u(0) << 64) | u(1);
         let initseq = (u(2) << 64) | u(3);
-        let mut g = Pcg64 { state: 0, inc: (initseq << 1) | 1 };
+        let mut g = Pcg64 {
+            state: 0,
+            inc: (initseq << 1) | 1,
+        };
         g.step();
         g.state = g.state.wrapping_add(initstate);
         g.step();
@@ -123,7 +128,11 @@ fn ziggurat() -> Ziggurat {
     let mut tn = dn;
     let vn = 0.00492867323399;
     let q = vn / (-0.5 * dn * dn).exp();
-    let mut z = Ziggurat { ki: [0; 256], wi: [0.0; 256], fi: [0.0; 256] };
+    let mut z = Ziggurat {
+        ki: [0; 256],
+        wi: [0.0; 256],
+        fi: [0.0; 256],
+    };
     z.ki[0] = ((dn / q) * m1) as u64;
     z.ki[1] = 0;
     z.wi[0] = q / m1;
@@ -169,8 +178,14 @@ pub fn standard_normal(seed: u64, n: usize) -> Vec<f64> {
                         break xx;
                     }
                 };
-                break if (rabs >> 8) & 1 == 1 { -(ZIG_R + xx) } else { ZIG_R + xx };
-            } else if (z.fi[idx - 1] - z.fi[idx]) * g.next_double() + z.fi[idx] < (-0.5 * x * x).exp() {
+                break if (rabs >> 8) & 1 == 1 {
+                    -(ZIG_R + xx)
+                } else {
+                    ZIG_R + xx
+                };
+            } else if (z.fi[idx - 1] - z.fi[idx]) * g.next_double() + z.fi[idx]
+                < (-0.5 * x * x).exp()
+            {
                 break x;
             }
         };

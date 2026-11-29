@@ -198,10 +198,17 @@ fn evaluate(f: Fit, acc: f64, c: &Ctx, blob: bool) -> (Ring, String) {
     let r_out = r + w * FWHM_HALF;
     let r_in = r - w * FWHM_HALF;
     let resid = (f.ssr / f.n.max(1) as f64).sqrt();
-    let r2 = if f.sst > 0.0 { 1.0 - f.ssr / f.sst } else { 0.0 };
+    let r2 = if f.sst > 0.0 {
+        1.0 - f.ssr / f.sst
+    } else {
+        0.0
+    };
     let (dip, ncen) = data_dip(&f, px);
     let comp = completeness(&f, c.ridge_bin, sx, sy, p.n_sectors);
-    let at_edge = cx - r_out < 0.0 || cy - r_out < 0.0 || cx + r_out > (c.w - 1) as f64 * sx || cy + r_out > (c.h - 1) as f64 * sy;
+    let at_edge = cx - r_out < 0.0
+        || cy - r_out < 0.0
+        || cx + r_out > (c.w - 1) as f64 * sx
+        || cy + r_out > (c.h - 1) as f64 * sy;
     let mut ring = Ring {
         x_px: cx / sx,
         y_px: cy / sy,
@@ -241,34 +248,64 @@ fn evaluate(f: Fit, acc: f64, c: &Ctx, blob: bool) -> (Ring, String) {
         return bad(ring, format!("直径が範囲外: {:.1} nm", 2.0 * r), false);
     }
     if h < p.k_height * sigma {
-        return bad(ring, format!("縁が低い: h={h:.2} nm < {}σ", pyf(p.k_height)), false);
+        return bad(
+            ring,
+            format!("縁が低い: h={h:.2} nm < {}σ", pyf(p.k_height)),
+            false,
+        );
     }
     if r < p.min_r_over_w * w {
-        return bad(ring, format!("穴が無い（R={r:.1} < {}·w={w:.1} nm）", pyf(p.min_r_over_w)), true);
+        return bad(
+            ring,
+            format!("穴が無い（R={r:.1} < {}·w={w:.1} nm）", pyf(p.min_r_over_w)),
+            true,
+        );
     }
     let dip_model = h * (1.0 - (-0.5 * (r / w).powi(2)).exp() - kap);
-    if dip_model < p.min_dip_frac * h || dip < p.min_dip_frac * h || dip < p.k_dip * sigma / (ncen.max(1) as f64).sqrt() {
-        return bad(ring, format!("中心が低くない: 凹み {dip:.2} nm（h={h:.2}）"), true);
+    if dip_model < p.min_dip_frac * h
+        || dip < p.min_dip_frac * h
+        || dip < p.k_dip * sigma / (ncen.max(1) as f64).sqrt()
+    {
+        return bad(
+            ring,
+            format!("中心が低くない: 凹み {dip:.2} nm（h={h:.2}）"),
+            true,
+        );
     }
     if r2 < p.min_r2 {
         return bad(ring, format!("当てはまりが悪い: R²={r2:.2}"), true);
     }
     if resid > p.max_resid_frac * h && resid > p.max_resid_sigma * sigma {
         let rs = ring.resid_sigma;
-        return bad(ring, format!("残差が大きい: {resid:.2} nm（{rs:.1}σ, {:.2}·h）", resid / h), true);
+        return bad(
+            ring,
+            format!(
+                "残差が大きい: {resid:.2} nm（{rs:.1}σ, {:.2}·h）",
+                resid / h
+            ),
+            true,
+        );
     }
     if comp < p.min_completeness {
         return bad(ring, format!("縁が途切れている: 完全度 {comp:.2}"), true);
     }
     let inner = inner_ridge(cx, cy, r - (1.5 * w).max(px), c.skel, sx, sy);
     if inner > p.max_inner_ridge {
-        return bad(ring, format!("穴の中に稜線（別の粒/リング）: {inner:.2}"), true);
+        return bad(
+            ring,
+            format!("穴の中に稜線（別の粒/リング）: {inner:.2}"),
+            true,
+        );
     }
     if !blob {
         return (ring, String::new());
     }
     let bssr = fit_blob(&fit, sigma);
-    ring.blob_ratio = if bssr > 0.0 && bssr.is_finite() { fit.ssr / bssr } else { 0.0 };
+    ring.blob_ratio = if bssr > 0.0 && bssr.is_finite() {
+        fit.ssr / bssr
+    } else {
+        0.0
+    };
     if ring.blob_ratio > p.blob_ratio {
         let br = ring.blob_ratio;
         return bad(ring, format!("中実の粒と区別できない: SSR比 {br:.2}"), true);
@@ -288,13 +325,21 @@ fn neighbours(ring: &Ring, accepted: &[Ring], skip: Option<usize>) -> Vec<Neighb
         .enumerate()
         .filter(|(k, _)| Some(*k) != skip)
         .map(|(_, o)| o)
-        .filter(|o| dist(ring, o) < r1 + o.d_center_nm / 2.0 + 3.0 * (w1 + o.rim_width_nm) + (0.6 * r1).max(2.5 * w1))
+        .filter(|o| {
+            dist(ring, o)
+                < r1 + o.d_center_nm / 2.0 + 3.0 * (w1 + o.rim_width_nm) + (0.6 * r1).max(2.5 * w1)
+        })
         .map(|o| (o.x_nm, o.y_nm, o.d_center_nm / 2.0, o.rim_width_nm))
         .collect()
 }
 
 fn reject(rejected: &mut Vec<Rejected>, ring: Option<&Ring>, x: f64, y: f64, reason: String) {
-    rejected.push(Rejected { ring: ring.map(|r| r.detection()), x_px: x, y_px: y, reason });
+    rejected.push(Rejected {
+        ring: ring.map(|r| r.detection()),
+        x_px: x,
+        y_px: y,
+        reason,
+    });
 }
 
 /// Counters of the passes (b.py's `RingResult.stats`).
@@ -328,7 +373,13 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
     if z.w.min(z.h) < 8 {
         // b.py raises ValueError here
         warnings.push(format!("2 次元の高さ像が要る（shape=({}, {})）", z.h, z.w));
-        return Output { result: MethodResult { warnings, ..Default::default() }, ..Default::default() };
+        return Output {
+            result: MethodResult {
+                warnings,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
     }
     let (flat, smooth, mut sigma) = pre::preprocess(z, sx, sy, p);
     if sigma <= 0.0 {
@@ -338,20 +389,45 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
     let r_min_px = p.d_min_nm / 2.0 / px;
     let r_max_px = p.d_max_nm / 2.0 / px;
     if r_min_px < 2.0 {
-        warnings.push(format!("最小直径 {} nm は {:.1} px しかなく、小さいリングは検出が不確か", pyf(p.d_min_nm), 2.0 * r_min_px));
+        warnings.push(format!(
+            "最小直径 {} nm は {:.1} px しかなく、小さいリングは検出が不確か",
+            pyf(p.d_min_nm),
+            2.0 * r_min_px
+        ));
     }
-    let sig_px: Vec<f64> = p.ridge_sigmas_nm.iter().map(|s| 0.6f64.max(s / px)).collect();
-    let smooth_px = if p.smooth_nm > 0.0 { p.smooth_nm / px } else { 0.0 };
+    let sig_px: Vec<f64> = p
+        .ridge_sigmas_nm
+        .iter()
+        .map(|s| 0.6f64.max(s / px))
+        .collect();
+    let smooth_px = if p.smooth_nm > 0.0 {
+        p.smooth_nm / px
+    } else {
+        0.0
+    };
     let ridge = ridge::ridge_map(&smooth, &sig_px, p.ridge_alpha);
-    let thr = p.ridge_k * ridge::ridge_noise_scale(&sig_px, p.ridge_alpha, smooth_px) / 1.645 * sigma;
+    let thr =
+        p.ridge_k * ridge::ridge_noise_scale(&sig_px, p.ridge_alpha, smooth_px) / 1.645 * sigma;
     let ridge_bin = skimage::remove_small_objects(&Mask::from_grid(&ridge, |v| v > thr), 3);
     let skel = skimage::skeletonize(&ridge_bin);
     let cands = hough::hough_candidates(&skel, r_min_px, r_max_px, p, Some(&smooth), sigma);
     if cands.len() >= p.max_candidates {
         warnings.push(format!("候補が上限 {} に達した", p.max_candidates));
     }
-    let ctx = Ctx { w: flat.w, h: flat.h, ridge_bin: &ridge_bin, skel: &skel, sigma, sx, sy, p };
-    let mut stats = Stats { candidates: cands.len(), ..Default::default() };
+    let ctx = Ctx {
+        w: flat.w,
+        h: flat.h,
+        ridge_bin: &ridge_bin,
+        skel: &skel,
+        sigma,
+        sx,
+        sy,
+        p,
+    };
+    let mut stats = Stats {
+        candidates: cands.len(),
+        ..Default::default()
+    };
     let mut rejected: Vec<Rejected> = vec![];
 
     // pass 1: each candidate alone
@@ -376,7 +452,11 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
 
     // pass 2: in score order, refit with the accepted neighbours' rims masked
     first.sort_by(|a, b| {
-        (!a.1.is_empty()).cmp(&!b.1.is_empty()).then(b.0.score.partial_cmp(&a.0.score).unwrap_or(std::cmp::Ordering::Equal))
+        (!a.1.is_empty()).cmp(&!b.1.is_empty()).then(
+            b.0.score
+                .partial_cmp(&a.0.score)
+                .unwrap_or(std::cmp::Ordering::Equal),
+        )
     });
     let mut accepted: Vec<Ring> = vec![];
     for (ring, reason) in first {
@@ -385,37 +465,79 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
             reject(&mut rejected, Some(&ring), ring.x_px, ring.y_px, reason);
             continue;
         }
-        if accepted.iter().any(|o| dist(&ring, o) < p.overlap_frac * (ring.d_center_nm + o.d_center_nm) / 2.0) {
-            let msg = if failed { reason } else { "重なり/重複".into() };
+        if accepted
+            .iter()
+            .any(|o| dist(&ring, o) < p.overlap_frac * (ring.d_center_nm + o.d_center_nm) / 2.0)
+        {
+            let msg = if failed {
+                reason
+            } else {
+                "重なり/重複".into()
+            };
             reject(&mut rejected, Some(&ring), ring.x_px, ring.y_px, msg);
             continue;
         }
-        if failed && accepted.iter().any(|o| dist(&ring, o) < o.d_center_nm / 2.0) {
+        if failed
+            && accepted
+                .iter()
+                .any(|o| dist(&ring, o) < o.d_center_nm / 2.0)
+        {
             reject(&mut rejected, Some(&ring), ring.x_px, ring.y_px, reason);
             continue;
         }
         let nb = neighbours(&ring, &accepted, None);
         let mut ring = ring;
         if !nb.is_empty() {
-            let init = if failed { ring.init } else { (ring.x_nm, ring.y_nm, ring.d_center_nm / 2.0, ring.rim_width_nm) };
+            let init = if failed {
+                ring.init
+            } else {
+                (
+                    ring.x_nm,
+                    ring.y_nm,
+                    ring.d_center_nm / 2.0,
+                    ring.rim_width_nm,
+                )
+            };
             stats.refit += 1;
             if failed {
                 stats.refit_rejected += 1;
             }
-            let f2 = match fit_torus(&flat, init.0, init.1, init.2, init.3, sigma, sx, sy, p, &nb, false) {
+            let f2 = match fit_torus(
+                &flat, init.0, init.1, init.2, init.3, sigma, sx, sy, p, &nb, false,
+            ) {
                 Ok(f) => f,
                 Err(e) => {
-                    reject(&mut rejected, Some(&ring), ring.x_px, ring.y_px, format!("隣を除くと{e}"));
+                    reject(
+                        &mut rejected,
+                        Some(&ring),
+                        ring.x_px,
+                        ring.y_px,
+                        format!("隣を除くと{e}"),
+                    );
                     continue;
                 }
             };
             let (ring2, reason2) = evaluate(f2, ring.hough, &ctx, false);
             if !reason2.is_empty() {
-                reject(&mut rejected, Some(&ring2), ring2.x_px, ring2.y_px, format!("隣を除くと{reason2}"));
+                reject(
+                    &mut rejected,
+                    Some(&ring2),
+                    ring2.x_px,
+                    ring2.y_px,
+                    format!("隣を除くと{reason2}"),
+                );
                 continue;
             }
-            if accepted.iter().any(|o| dist(&ring2, o) < p.overlap_frac * (ring2.d_center_nm + o.d_center_nm) / 2.0) {
-                reject(&mut rejected, Some(&ring2), ring2.x_px, ring2.y_px, "重なり/重複".into());
+            if accepted.iter().any(|o| {
+                dist(&ring2, o) < p.overlap_frac * (ring2.d_center_nm + o.d_center_nm) / 2.0
+            }) {
+                reject(
+                    &mut rejected,
+                    Some(&ring2),
+                    ring2.x_px,
+                    ring2.y_px,
+                    "重なり/重複".into(),
+                );
                 continue;
             }
             if failed {
@@ -430,13 +552,29 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
     }
 
     // pass 3: weakest first, exact fit with every other accepted ring as a neighbour, particle comparison
-    accepted.sort_by(|a, b| a.score.partial_cmp(&b.score).unwrap_or(std::cmp::Ordering::Equal));
+    accepted.sort_by(|a, b| {
+        a.score
+            .partial_cmp(&b.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut i = 0;
     while i < accepted.len() {
         let ring = accepted[i].clone();
         let nb = neighbours(&ring, &accepted, Some(i));
         stats.refit3 += 1;
-        let f2 = fit_torus(&flat, ring.x_nm, ring.y_nm, ring.d_center_nm / 2.0, ring.rim_width_nm, sigma, sx, sy, p, &nb, true);
+        let f2 = fit_torus(
+            &flat,
+            ring.x_nm,
+            ring.y_nm,
+            ring.d_center_nm / 2.0,
+            ring.rim_width_nm,
+            sigma,
+            sx,
+            sy,
+            p,
+            &nb,
+            true,
+        );
         let (ring2, reason2) = match f2 {
             Err(e) => (None, e),
             Ok(f) => {
@@ -445,9 +583,19 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
             }
         };
         if !reason2.is_empty() {
-            let pre = if nb.is_empty() { "仕上げで" } else { "隣を除くと" };
+            let pre = if nb.is_empty() {
+                "仕上げで"
+            } else {
+                "隣を除くと"
+            };
             let shown = ring2.as_ref().unwrap_or(&ring);
-            reject(&mut rejected, Some(shown), ring.x_px, ring.y_px, format!("{pre}{reason2}"));
+            reject(
+                &mut rejected,
+                Some(shown),
+                ring.x_px,
+                ring.y_px,
+                format!("{pre}{reason2}"),
+            );
             accepted.remove(i);
             continue;
         }
@@ -457,13 +605,17 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
 
     // aggregates: rim height cap
     if !accepted.is_empty() {
-        let hmax = p
-            .max_height_nm
-            .unwrap_or_else(|| p.max_height_factor * median(&accepted.iter().map(|r| r.rim_height_nm).collect::<Vec<_>>()));
+        let hmax = p.max_height_nm.unwrap_or_else(|| {
+            p.max_height_factor
+                * median(&accepted.iter().map(|r| r.rim_height_nm).collect::<Vec<_>>())
+        });
         let mut keep = vec![];
         for r in accepted {
             if r.rim_height_nm > hmax {
-                let msg = format!("縁が高すぎる（凝集体?）: {:.2} > {hmax:.2} nm", r.rim_height_nm);
+                let msg = format!(
+                    "縁が高すぎる（凝集体?）: {:.2} > {hmax:.2} nm",
+                    r.rim_height_nm
+                );
                 reject(&mut rejected, Some(&r), r.x_px, r.y_px, msg);
             } else {
                 keep.push(r);
@@ -473,11 +625,24 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
     }
 
     // final overlap removal, highest score first
-    accepted.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    accepted.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut fin: Vec<Ring> = vec![];
     for r in accepted {
-        if fin.iter().any(|o| dist(&r, o) < p.overlap_frac * (r.d_center_nm + o.d_center_nm) / 2.0) {
-            reject(&mut rejected, Some(&r), r.x_px, r.y_px, "重なり/重複".into());
+        if fin
+            .iter()
+            .any(|o| dist(&r, o) < p.overlap_frac * (r.d_center_nm + o.d_center_nm) / 2.0)
+        {
+            reject(
+                &mut rejected,
+                Some(&r),
+                r.x_px,
+                r.y_px,
+                "重なり/重複".into(),
+            );
         } else {
             fin.push(r);
         }
@@ -485,7 +650,10 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
 
     // axis ratio (accepted rings only)
     if p.elliptic {
-        let el: Vec<(f64, f64)> = fin.par_iter().map(|r| fit_ellipse(r.fit.as_ref().unwrap(), sigma)).collect();
+        let el: Vec<(f64, f64)> = fin
+            .par_iter()
+            .map(|r| fit_ellipse(r.fit.as_ref().unwrap(), sigma))
+            .collect();
         let mut keep = vec![];
         for (mut r, (ratio, ang)) in fin.into_iter().zip(el) {
             r.axis_ratio = ratio;
@@ -502,7 +670,25 @@ pub fn detect_full(z: &Grid, nm_per_px: f64, p: &Params) -> Output {
     for r in fin.iter_mut() {
         r.fit = None;
     }
-    fin.sort_by(|a, b| a.y_px.partial_cmp(&b.y_px).unwrap_or(std::cmp::Ordering::Equal).then(a.x_px.partial_cmp(&b.x_px).unwrap_or(std::cmp::Ordering::Equal)));
-    let result = MethodResult { rings: fin.iter().map(|r| r.detection()).collect(), rejected, sigma_nm: sigma, warnings };
-    Output { result, rings: fin, stats }
+    fin.sort_by(|a, b| {
+        a.y_px
+            .partial_cmp(&b.y_px)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(
+                a.x_px
+                    .partial_cmp(&b.x_px)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
+    });
+    let result = MethodResult {
+        rings: fin.iter().map(|r| r.detection()).collect(),
+        rejected,
+        sigma_nm: sigma,
+        warnings,
+    };
+    Output {
+        result,
+        rings: fin,
+        stats,
+    }
 }

@@ -71,12 +71,23 @@ impl Torus {
 
 /// Torus heights at the sample points `(xs[c], ys[r])` (row-major `ys.len() × xs.len()`), and with `jac` the
 /// derivative columns: x, y, r0, (a_n, b_n)…, h, w, [s if `skew`], height harmonics (2·nh).
-pub fn torus(f: &Torus, xs: &[f64], ys: &[f64], nh: usize, skew: bool, jac: bool) -> (Vec<f64>, Vec<Vec<f64>>) {
+pub fn torus(
+    f: &Torus,
+    xs: &[f64],
+    ys: &[f64],
+    nh: usize,
+    skew: bool,
+    jac: bool,
+) -> (Vec<f64>, Vec<Vec<f64>>) {
     let ns = xs.len() * ys.len();
     let nc = f.coef.len();
     let ncols = 3 + 2 * nc + 2 + skew as usize + 2 * nh;
     let mut t = Vec::with_capacity(ns);
-    let mut cols: Vec<Vec<f64>> = if jac { (0..ncols).map(|_| Vec::with_capacity(ns)).collect() } else { vec![] };
+    let mut cols: Vec<Vec<f64>> = if jac {
+        (0..ncols).map(|_| Vec::with_capacity(ns)).collect()
+    } else {
+        vec![]
+    };
     let mut cn = vec![0.0; nc];
     let mut sn = vec![0.0; nc];
     for &yv in ys {
@@ -96,7 +107,11 @@ pub fn torus(f: &Torus, xs: &[f64], ys: &[f64], nh: usize, skew: bool, jac: bool
                 r += a * c_ + b * s_;
                 rp += n * (-a * s_ + b * c_);
             }
-            let (s2, c2) = if nh >= 2 { (2.0 * phi).sin_cos() } else { (0.0, 0.0) };
+            let (s2, c2) = if nh >= 2 {
+                (2.0 * phi).sin_cos()
+            } else {
+                (0.0, 0.0)
+            };
             let hh = &f.hh;
             let mut hrel = 1.0;
             let mut hp = 0.0;
@@ -203,7 +218,11 @@ fn blur_mean_operator(n: usize, os: usize, sigma: f64) -> Vec<(usize, Vec<f64>)>
 impl Patch {
     pub fn new(z: &Grid, cx: f64, cy: f64, rad: f64, os: usize, psf: f64) -> Self {
         let (hgt, wid) = (z.h as i64, z.w as i64);
-        let pad = if psf > 0.0 { (3.0 * psf).ceil() as i64 } else { 0 };
+        let pad = if psf > 0.0 {
+            (3.0 * psf).ceil() as i64
+        } else {
+            0
+        };
         let rr = rad.ceil() as i64 + pad;
         let (fy, fx) = (cy.floor() as i64, cx.floor() as i64);
         let (i0, i1) = ((fy - rr).max(0), (fy + rr + 2).min(hgt));
@@ -226,7 +245,9 @@ impl Patch {
         }
         let circ = std::f64::consts::PI * rad * rad;
         let inside_frac = zv.len() as f64 / circ.max(1.0);
-        let off: Vec<f64> = (0..os).map(|k| (k as f64 + 0.5) / os as f64 - 0.5).collect();
+        let off: Vec<f64> = (0..os)
+            .map(|k| (k as f64 + 0.5) / os as f64 - 0.5)
+            .collect();
         let mut xs = Vec::with_capacity(ww * os);
         for b in 0..ww {
             for &o in &off {
@@ -240,11 +261,30 @@ impl Patch {
             }
         }
         let (ky, kx) = if psf > 0.0 && hh > 0 && ww > 0 {
-            (blur_mean_operator(hh, os, psf * os as f64), blur_mean_operator(ww, os, psf * os as f64))
+            (
+                blur_mean_operator(hh, os, psf * os as f64),
+                blur_mean_operator(ww, os, psf * os as f64),
+            )
         } else {
             (vec![], vec![])
         };
-        Patch { i0, j0, hh, ww, mask, inside_frac, z: zv, x: xv, y: yv, os, psf, xs, ys, ky, kx }
+        Patch {
+            i0,
+            j0,
+            hh,
+            ww,
+            mask,
+            inside_frac,
+            z: zv,
+            x: xv,
+            y: yv,
+            os,
+            psf,
+            xs,
+            ys,
+            ky,
+            kx,
+        }
     }
 
     /// Sample grid → window pixels (blur → pixel mean → inside the circle).
@@ -271,7 +311,12 @@ impl Patch {
                         continue;
                     }
                     let (v0, wx) = &self.kx[c];
-                    out.push(wx.iter().zip(&t[*v0..v0 + wx.len()]).map(|(w, v)| w * v).sum());
+                    out.push(
+                        wx.iter()
+                            .zip(&t[*v0..v0 + wx.len()])
+                            .map(|(w, v)| w * v)
+                            .sum(),
+                    );
                 }
             }
             return out;
@@ -326,15 +371,37 @@ fn unpack(v: &[f64], n: usize, nh: usize, skew: bool, base: &Torus) -> Torus {
     hh[..2 * nh].copy_from_slice(&v[k..k + 2 * nh]);
     k += 2 * nh;
     let bg = [v[k], v[k + 1], v[k + 2]];
-    Torus { x: v[0], y: v[1], r0: v[2], coef, h, w, s, hh, bg, ..base.clone() }
+    Torus {
+        x: v[0],
+        y: v[1],
+        r0: v[2],
+        coef,
+        h,
+        w,
+        s,
+        hh,
+        bg,
+        ..base.clone()
+    }
 }
 
 /// Fit the model to the window pixels (`fit_image`). `nb` = the neighbour layer on the sample grid,
 /// `reference` = the detection circle (x, y, r) [px] that bounds centre, r0 and coefficients.
-pub fn fit_image(pt: &Patch, init: &Torus, n: usize, nb: Option<&[f64]>, sigma: f64, p: &ShapeParams, reference: (f64, f64, f64)) -> Torus {
+pub fn fit_image(
+    pt: &Patch,
+    init: &Torus,
+    n: usize,
+    nb: Option<&[f64]>,
+    sigma: f64,
+    p: &ShapeParams,
+    reference: (f64, f64, f64),
+) -> Torus {
     let nh = p.height_harmonics.min(2);
     let skew = p.skew;
-    let base = Torus { coef: init.padded(n), ..init.clone() };
+    let base = Torus {
+        coef: init.padded(n),
+        ..init.clone()
+    };
     let mut v0 = pack(&base, nh, skew);
     let nv = v0.len();
     let nc = 2 * (n - 1);
@@ -357,7 +424,14 @@ pub fn fit_image(pt: &Patch, init: &Torus, n: usize, nb: Option<&[f64]>, sigma: 
         let (mm, on): (Vec<f64>, Option<Vec<bool>>) = match nb {
             Some(l) => {
                 let on: Vec<bool> = t.iter().zip(l).map(|(a, b)| a >= b).collect();
-                (t.iter().zip(l).zip(&on).map(|((&a, &b), &o)| if o { a } else { b }).collect(), Some(on))
+                (
+                    t.iter()
+                        .zip(l)
+                        .zip(&on)
+                        .map(|((&a, &b), &o)| if o { a } else { b })
+                        .collect(),
+                    Some(on),
+                )
             }
             None => (t, None),
         };
@@ -371,7 +445,12 @@ pub fn fit_image(pt: &Patch, init: &Torus, n: usize, nb: Option<&[f64]>, sigma: 
         let mut j = DMatrix::<f64>::zeros(npx + np, nv);
         for (k, c) in cols.iter().enumerate() {
             let col = match &on {
-                Some(on) => pt.reduce(&c.iter().zip(on).map(|(&a, &o)| if o { a } else { 0.0 }).collect::<Vec<_>>()),
+                Some(on) => pt.reduce(
+                    &c.iter()
+                        .zip(on)
+                        .map(|(&a, &o)| if o { a } else { 0.0 })
+                        .collect::<Vec<_>>(),
+                ),
                 None => pt.reduce(c),
             };
             for i in 0..npx {
@@ -432,7 +511,10 @@ pub fn fit_image(pt: &Patch, init: &Torus, n: usize, nb: Option<&[f64]>, sigma: 
     for k in 0..nv {
         v0[k] = v0[k].max(lo[k] + 1e-9).min(hi[k] - 1e-9);
     }
-    let fail = Torus { ok: false, ..base.clone() };
+    let fail = Torus {
+        ok: false,
+        ..base.clone()
+    };
     let fsc = 2.5 * sig;
     let Some(r) = least_squares(fun, jacf, &v0, &lo, &hi, fsc, p.max_nfev) else {
         return fail;
@@ -458,7 +540,8 @@ pub fn fit_image(pt: &Patch, init: &Torus, n: usize, nb: Option<&[f64]>, sigma: 
             }
         }
     }
-    let s2 = wr.iter().zip(&res).map(|(w, e)| w * e * e).sum::<f64>() / (npx as f64 - nv as f64).max(1.0);
+    let s2 = wr.iter().zip(&res).map(|(w, e)| w * e * e).sum::<f64>()
+        / (npx as f64 - nv as f64).max(1.0);
     let pa = pinv(&a, nv);
     let corr = resid_corr(pt, &res);
     let cov = if pa.iter().all(|v| v.is_finite()) {
@@ -476,7 +559,15 @@ pub fn fit_image(pt: &Patch, init: &Torus, n: usize, nb: Option<&[f64]>, sigma: 
     let stuck = (0..3).any(|k| (x[k] - lo[k]).min(hi[k] - x[k]) < 1e-3 * (hi[k] - lo[k]));
     let ok = x.iter().all(|v| v.is_finite()) && f.r0 > 0.6 && !stuck && f.h > 2.0 * sig;
     let resid = (res.iter().map(|e| e * e).sum::<f64>() / npx as f64).sqrt();
-    Torus { cov, resid, n_data: npx, rss, corr, ok, ..f }
+    Torus {
+        cov,
+        resid,
+        n_data: npx,
+        rss,
+        corr,
+        ok,
+        ..f
+    }
 }
 
 /// Variance factor Π (1 + ρ)/(1 − ρ) from the lag-1 correlation of the residuals along x and y (ρ in 0..0.8).
@@ -527,7 +618,9 @@ mod blur_tests {
         let (os, psf) = (2usize, 1.7);
         let pt = Patch::new(&z, 19.3, 20.6, 9.0, os, psf);
         let (sw, sh) = (pt.ww * os, pt.hh * os);
-        let a: Vec<f64> = (0..sw * sh).map(|i| ((i * 37) % 101) as f64 * 0.01 - 0.3).collect();
+        let a: Vec<f64> = (0..sw * sh)
+            .map(|i| ((i * 37) % 101) as f64 * 0.01 - 0.3)
+            .collect();
         let got = pt.reduce(&a);
         let b = gaussian_filter(&Grid::from_vec(sw, sh, a), psf * os as f64, Mode::Nearest);
         let mut want = vec![];

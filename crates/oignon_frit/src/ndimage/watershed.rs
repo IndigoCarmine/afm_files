@@ -37,7 +37,11 @@ pub fn watershed(image: &Grid, markers: &Labels) -> Labels {
     let mut heap = BinaryHeap::new();
     for (i, &m) in markers.data.iter().enumerate() {
         if m != 0 {
-            heap.push(Elem { value: image.data[i], age: 0, index: i });
+            heap.push(Elem {
+                value: image.data[i],
+                age: 0,
+                index: i,
+            });
         }
     }
     let mut age = 0u64;
@@ -50,7 +54,11 @@ pub fn watershed(image: &Grid, markers: &Labels) -> Labels {
             }
             age += 1;
             out.data[n] = lab;
-            heap.push(Elem { value: image.data[n], age, index: n });
+            heap.push(Elem {
+                value: image.data[n],
+                age,
+                index: n,
+            });
         };
         if y > 0 {
             visit(e.index - w, &mut heap, &mut out);
@@ -160,7 +168,16 @@ pub fn h_minima(image: &Grid, h: f64) -> Mask {
     let neg_seed = image.map(|v| -(v + h + res * v.abs()));
     let neg_mask = image.map(|v| -v);
     let rec = reconstruct_dilation(&neg_seed, &neg_mask);
-    Mask { w: image.w, h: image.h, data: rec.data.iter().zip(&image.data).map(|(r, z)| (-r - z) >= h).collect() }
+    Mask {
+        w: image.w,
+        h: image.h,
+        data: rec
+            .data
+            .iter()
+            .zip(&image.data)
+            .map(|(r, z)| (-r - z) >= h)
+            .collect(),
+    }
 }
 
 #[cfg(test)]
@@ -170,10 +187,12 @@ mod tests {
     #[test]
     fn two_basins() {
         // two valleys separated by a ridge at x = 4
-        let g = Grid::from_fn(9, 3, |x, _| [5.0, 2.0, 1.0, 3.0, 9.0, 3.0, 0.5, 2.0, 5.0][x]);
+        let g = Grid::from_fn(9, 3, |x, _| {
+            [5.0, 2.0, 1.0, 3.0, 9.0, 3.0, 0.5, 2.0, 5.0][x]
+        });
         let mut mk = Labels::new(9, 3);
-        mk.data[1 * 9 + 2] = 1;
-        mk.data[1 * 9 + 6] = 2;
+        mk.data[9 + 2] = 1;
+        mk.data[9 + 6] = 2;
         let l = watershed(&g, &mk);
         assert_eq!(l.get(0, 0), 1);
         assert_eq!(l.get(3, 2), 1);

@@ -17,7 +17,16 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 8] = [Method::A, Method::B, Method::C, Method::D, Method::E, Method::F, Method::H, Method::J];
+    pub const ALL: [Method; 8] = [
+        Method::A,
+        Method::B,
+        Method::C,
+        Method::D,
+        Method::E,
+        Method::F,
+        Method::H,
+        Method::J,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {

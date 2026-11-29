@@ -12,11 +12,19 @@ use std::time::Instant;
 
 fn run_front(case_dir: &Path) -> Front {
     let m = meta(case_dir);
-    let labels: Vec<String> = m["labels"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    let labels: Vec<String> = m["labels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
     let chans: Vec<Channel> = labels
         .iter()
         .enumerate()
-        .map(|(k, l)| Channel { label: l.clone(), image: grid(&case_dir.join(format!("ch{k}.npy"))) })
+        .map(|(k, l)| Channel {
+            label: l.clone(),
+            image: grid(&case_dir.join(format!("ch{k}.npy"))),
+        })
         .collect();
     let nm = m["nm_per_px"].as_array().unwrap();
     let nm = (nm[0].as_f64().unwrap(), nm[1].as_f64().unwrap());
@@ -43,31 +51,59 @@ fn run_f(name: &str, what: &str, fr: &Front, dir: &Path, min_rp: f64) -> Vec<Str
         full.deconv.as_ref().and_then(|d| d.tip_radius_nm),
         r.warnings
     );
-    let got: Vec<Xyd> = r.rings.iter().map(|g| (g.x_px, g.y_px, g.d_center_nm)).collect();
+    let got: Vec<Xyd> = r
+        .rings
+        .iter()
+        .map(|g| (g.x_px, g.y_px, g.d_center_nm))
+        .collect();
     let (want, want_sigma) = method_rings(dir, "F");
     let nm = fr.nm_per_px;
     let a = agreement(&got, &want, nm);
-    let n_same = got.iter().filter(|g| want.iter().any(|w| same(g, w))).count();
+    let n_same = got
+        .iter()
+        .filter(|g| want.iter().any(|w| same(g, w)))
+        .count();
     // rings that differ: how many touch the image edge (outer circle beyond the field of view)
     let v = json(&dir.join("methods_fused.json"));
     let wj = v["F"]["rings"].as_array().unwrap();
-    let ours_diff: Vec<_> =
-        r.rings.iter().filter(|g| !want.iter().any(|w| same(&(g.x_px, g.y_px, g.d_center_nm), w))).collect();
+    let ours_diff: Vec<_> = r
+        .rings
+        .iter()
+        .filter(|g| {
+            !want
+                .iter()
+                .any(|w| same(&(g.x_px, g.y_px, g.d_center_nm), w))
+        })
+        .collect();
     let ref_diff: Vec<_> = wj
         .iter()
         .filter(|w| {
-            let x = (w["x_px"].as_f64().unwrap(), w["y_px"].as_f64().unwrap(), w["d_center_nm"].as_f64().unwrap());
+            let x = (
+                w["x_px"].as_f64().unwrap(),
+                w["y_px"].as_f64().unwrap(),
+                w["d_center_nm"].as_f64().unwrap(),
+            );
             !got.iter().any(|g| same(g, &x))
         })
         .collect();
     // differing rings with no counterpart within 1 px (the others differ by round-off propagated through the fit)
     let near = |a: &Xyd, b: &Xyd| (a.0 - b.0).hypot(a.1 - b.1) < 1.0;
-    let lone_ours: Vec<_> =
-        ours_diff.iter().filter(|g| !want.iter().any(|w| near(&(g.x_px, g.y_px, g.d_center_nm), w))).collect();
+    let lone_ours: Vec<_> = ours_diff
+        .iter()
+        .filter(|g| {
+            !want
+                .iter()
+                .any(|w| near(&(g.x_px, g.y_px, g.d_center_nm), w))
+        })
+        .collect();
     let lone_ref: Vec<_> = ref_diff
         .iter()
         .filter(|w| {
-            let x = (w["x_px"].as_f64().unwrap(), w["y_px"].as_f64().unwrap(), w["d_center_nm"].as_f64().unwrap());
+            let x = (
+                w["x_px"].as_f64().unwrap(),
+                w["y_px"].as_f64().unwrap(),
+                w["d_center_nm"].as_f64().unwrap(),
+            );
             !got.iter().any(|g| near(g, &x))
         })
         .collect();
@@ -89,15 +125,32 @@ fn run_f(name: &str, what: &str, fr: &Front, dir: &Path, min_rp: f64) -> Vec<Str
         for g in &ours_diff {
             let x = (g.x_px, g.y_px, g.d_center_nm);
             if !want.iter().any(|w| near(&x, w)) {
-                eprintln!("    only ours: ({:.4}, {:.4}, {:.4}) edge {}", g.x_px, g.y_px, g.d_center_nm, g.at_edge);
+                eprintln!(
+                    "    only ours: ({:.4}, {:.4}, {:.4}) edge {}",
+                    g.x_px, g.y_px, g.d_center_nm, g.at_edge
+                );
             }
         }
         for w in &ref_diff {
-            let x = (w["x_px"].as_f64().unwrap(), w["y_px"].as_f64().unwrap(), w["d_center_nm"].as_f64().unwrap());
+            let x = (
+                w["x_px"].as_f64().unwrap(),
+                w["y_px"].as_f64().unwrap(),
+                w["d_center_nm"].as_f64().unwrap(),
+            );
             if !got.iter().any(|g| near(g, &x)) {
-                eprintln!("    only ref:  ({:.4}, {:.4}, {:.4}) edge {}", x.0, x.1, x.2, w["at_edge"]);
-                for rj in full.rejected.iter().filter(|rj| (rj.x_px - x.0).hypot(rj.y_px - x.1) < 3.0) {
-                    eprintln!("        ours rejected at ({:.2}, {:.2}): {}", rj.x_px, rj.y_px, rj.reason);
+                eprintln!(
+                    "    only ref:  ({:.4}, {:.4}, {:.4}) edge {}",
+                    x.0, x.1, x.2, w["at_edge"]
+                );
+                for rj in full
+                    .rejected
+                    .iter()
+                    .filter(|rj| (rj.x_px - x.0).hypot(rj.y_px - x.1) < 3.0)
+                {
+                    eprintln!(
+                        "        ours rejected at ({:.2}, {:.2}): {}",
+                        rj.x_px, rj.y_px, rj.reason
+                    );
                 }
             }
         }

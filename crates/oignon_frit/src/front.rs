@@ -7,7 +7,9 @@
 //! This is computed once and handed to every method.
 
 use crate::core::postfilter::fmt_g;
-use crate::core::preprocess::{fill_nonfinite, noise_sigma, row_flatten_masked, smoothed_noise_sigma};
+use crate::core::preprocess::{
+    fill_nonfinite, noise_sigma, row_flatten_masked, smoothed_noise_sigma,
+};
 use crate::grid::{Grid, Mask, Mode};
 use crate::ndimage::fft::fftconvolve_same;
 use crate::ndimage::gaussian::{delta_response, gaussian_filter, gaussian_filter_order};
@@ -164,7 +166,14 @@ pub struct FrontParams {
 
 impl Default for FrontParams {
     fn default() -> Self {
-        Self { d_min_nm: 6.0, d_max_nm: 40.0, smooth_nm: 1.0, flatten_rows: true, use_error: true, mask_scars: true }
+        Self {
+            d_min_nm: 6.0,
+            d_max_nm: 40.0,
+            smooth_nm: 1.0,
+            flatten_rows: true,
+            use_error: true,
+            mask_scars: true,
+        }
     }
 }
 
@@ -204,7 +213,11 @@ pub fn classify_channels(channels: &[Channel]) -> (DirImages, DirImages) {
             None => k.clone(),
         };
         if name == "height" {
-            let slot = d.unwrap_or(if find(&heights, Dir::Retrace).is_none() { Dir::Retrace } else { Dir::Trace });
+            let slot = d.unwrap_or(if find(&heights, Dir::Retrace).is_none() {
+                Dir::Retrace
+            } else {
+                Dir::Trace
+            });
             if find(&heights, slot).is_none() {
                 heights.push((slot, ch.image.clone()));
             }
@@ -250,18 +263,25 @@ pub fn shift_rows(a: &Grid, s: &Grid) -> Grid {
     }
     let sp = Spline::prefiltered(a, Mode::Nearest);
     let mut out = Grid::new(a.w, a.h);
-    out.data.par_chunks_mut(a.w).enumerate().for_each(|(y, row)| {
-        for (x, v) in row.iter_mut().enumerate() {
-            *v = sp.at(x as f64 - s.get(x, y), y as f64);
-        }
-    });
+    out.data
+        .par_chunks_mut(a.w)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, v) in row.iter_mut().enumerate() {
+                *v = sp.at(x as f64 - s.get(x, y), y as f64);
+            }
+        });
     out
 }
 
 /// `_peak_shift(a, b, max_shift)`: s with a(x) ≈ b(x − s) (parabolic interpolation of the integer
 /// correlation peak) and that correlation.
 fn peak_shift(a: &Grid, b: &Grid, m: usize) -> (f64, f64) {
-    let aa = if m > 0 { a.crop(m, 0, a.w - m, a.h) } else { a.clone() };
+    let aa = if m > 0 {
+        a.crop(m, 0, a.w - m, a.h)
+    } else {
+        a.clone()
+    };
     let am = aa.mean();
     let a0: Vec<f64> = aa.data.iter().map(|v| v - am).collect();
     let saa: f64 = a0.iter().map(|v| v * v).sum();
@@ -310,13 +330,20 @@ fn argmax(v: &[f64]) -> usize {
 
 /// `_smooth_profile`: drop the weak sections, 3-section moving median, interpolate to 0..n−1.
 fn smooth_profile(centers: &[f64], vals: &[f64], ok: &[bool], n: usize, fallback: f64) -> Vec<f64> {
-    let c: Vec<f64> = centers.iter().zip(ok).filter(|p| *p.1).map(|p| *p.0).collect();
+    let c: Vec<f64> = centers
+        .iter()
+        .zip(ok)
+        .filter(|p| *p.1)
+        .map(|p| *p.0)
+        .collect();
     let mut v: Vec<f64> = vals.iter().zip(ok).filter(|p| *p.1).map(|p| *p.0).collect();
     if v.is_empty() {
         return vec![fallback; n];
     }
     if v.len() >= 3 {
-        v = (0..v.len()).map(|i| median(&v[i.saturating_sub(1)..(i + 2).min(v.len())])).collect();
+        v = (0..v.len())
+            .map(|i| median(&v[i.saturating_sub(1)..(i + 2).min(v.len())]))
+            .collect();
     }
     (0..n).map(|i| interp(i as f64, &c, &v)).collect()
 }
@@ -389,7 +416,11 @@ pub fn scar_mask(fused: &Grid, half_diff: Option<&Grid>, run_px: usize) -> Mask 
             let mut a = Grid::new(w, h);
             for y in 1..h.saturating_sub(1) {
                 for x in 0..w {
-                    a.set(x, y, fused.get(x, y) - 0.5 * (fused.get(x, y - 1) + fused.get(x, y + 1)));
+                    a.set(
+                        x,
+                        y,
+                        fused.get(x, y) - 0.5 * (fused.get(x, y - 1) + fused.get(x, y + 1)),
+                    );
                 }
             }
             (a, 8.0)
@@ -435,8 +466,10 @@ pub fn inpaint_rows(z: &Grid, mask: &Mask) -> Grid {
         if !col_m.iter().any(|&b| b) || col_m.iter().all(|&b| b) {
             continue;
         }
-        let (xp, fp): (Vec<f64>, Vec<f64>) =
-            (0..z.h).filter(|&y| !col_m[y]).map(|y| (y as f64, z.get(x, y))).unzip();
+        let (xp, fp): (Vec<f64>, Vec<f64>) = (0..z.h)
+            .filter(|&y| !col_m[y])
+            .map(|y| (y as f64, z.get(x, y)))
+            .unzip();
         for (y, _) in col_m.iter().enumerate().filter(|p| *p.1) {
             out.set(x, y, interp(y as f64, &xp, &fp));
         }
@@ -463,7 +496,12 @@ fn corrcoef(a: &[f64], b: &[f64]) -> f64 {
 }
 
 fn masked(g: &Grid, valid: &Mask) -> Vec<f64> {
-    g.data.iter().zip(&valid.data).filter(|p| *p.1).map(|p| *p.0).collect()
+    g.data
+        .iter()
+        .zip(&valid.data)
+        .filter(|p| *p.1)
+        .map(|p| *p.0)
+        .collect()
 }
 
 /// Result of [`fit_error_gradient`].
@@ -477,7 +515,13 @@ pub struct ErrorGradient {
 }
 
 /// `fit_error_gradient(err, gx, valid, max_shift=3, gx_noise_var)`: error ≈ k·∂z/∂x(x − δ) + c.
-pub fn fit_error_gradient(err: &Grid, gx: &Grid, valid: &Mask, max_shift: f64, gx_noise_var: f64) -> ErrorGradient {
+pub fn fit_error_gradient(
+    err: &Grid,
+    gx: &Grid,
+    valid: &Mask,
+    max_shift: f64,
+    gx_noise_var: f64,
+) -> ErrorGradient {
     let em = median(&masked(err, valid));
     let e = err.map(|v| v - em);
     let ds = crate::stats::arange(-max_shift, max_shift + 1e-9, 0.5);
@@ -505,15 +549,35 @@ pub fn fit_error_gradient(err: &Grid, gx: &Grid, valid: &Mask, max_shift: f64, g
     let evm = ev.iter().sum::<f64>() / n;
     let var_g0 = gv.iter().map(|v| (v - gm) * (v - gm)).sum::<f64>() / n;
     let var_g = (var_g0 - gx_noise_var).max(0.1 * var_g0);
-    let k = gv.iter().zip(&ev).map(|(g, e)| (g - gm) * (e - evm)).sum::<f64>() / n / var_g;
+    let k = gv
+        .iter()
+        .zip(&ev)
+        .map(|(g, e)| (g - gm) * (e - evm))
+        .sum::<f64>()
+        / n
+        / var_g;
     let c = evm - k * gm;
     let corr = corrcoef(&ev, &gv);
-    let g = if k != 0.0 { es.map(|v| (v - c) / k) } else { Grid::new(es.w, es.h) };
-    ErrorGradient { k, shift: d, corr, c, g }
+    let g = if k != 0.0 {
+        es.map(|v| (v - c) / k)
+    } else {
+        Grid::new(es.w, es.h)
+    };
+    ErrorGradient {
+        k,
+        shift: d,
+        corr,
+        c,
+        g,
+    }
 }
 
 fn kernel_energy(n: usize, s: f64, oy: usize, ox: usize) -> f64 {
-    delta_response(n, s, oy, ox).data.iter().map(|v| v * v).sum()
+    delta_response(n, s, oy, ox)
+        .data
+        .iter()
+        .map(|v| v * v)
+        .sum()
 }
 
 /// `_deriv_kernel_energy(s_px, (0, 1))`.
@@ -528,7 +592,11 @@ fn deriv_kernel_energy(s_px: f64) -> f64 {
 
 /// `front_end(channels, (sx, sy), params)`: classify the channels, square the pixels, register and fuse,
 /// inpaint scars, σ, gx. Errors when no height channel is present.
-pub fn prepare(channels: &[Channel], nm_per_px: (f64, f64), p: &FrontParams) -> Result<Front, String> {
+pub fn prepare(
+    channels: &[Channel],
+    nm_per_px: (f64, f64),
+    p: &FrontParams,
+) -> Result<Front, String> {
     if nm_per_px.0.is_nan() || nm_per_px.0 <= 0.0 {
         return Err("nm_per_px が正でない".into());
     }
@@ -549,19 +617,39 @@ pub fn prepare(channels: &[Channel], nm_per_px: (f64, f64), p: &FrontParams) -> 
         f = ff;
         sq.push((*d, g));
     }
-    let errs: Vec<(Dir, Grid)> = errors.iter().map(|(d, a)| (*d, square_pixels(a, nm_per_px).0)).collect();
+    let errs: Vec<(Dir, Grid)> = errors
+        .iter()
+        .map(|(d, a)| (*d, square_pixels(a, nm_per_px).0))
+        .collect();
     let (w, h) = (sq[0].1.w, sq[0].1.h);
-    let sq: Vec<(Dir, Grid)> = sq.into_iter().filter(|(_, a)| a.w == w && a.h == h).collect();
-    let errs: Vec<(Dir, Grid)> = errs.into_iter().filter(|(_, a)| a.w == w && a.h == h).collect();
+    let sq: Vec<(Dir, Grid)> = sq
+        .into_iter()
+        .filter(|(_, a)| a.w == w && a.h == h)
+        .collect();
+    let errs: Vec<(Dir, Grid)> = errs
+        .into_iter()
+        .filter(|(_, a)| a.w == w && a.h == h)
+        .collect();
     let flat: Vec<(Dir, Grid)> = sq
         .par_iter()
         .map(|(d, a)| {
             let z = fill_nonfinite(a);
-            (*d, if p.flatten_rows { row_flatten_masked(&z, 3, 2.5) } else { z })
+            (
+                *d,
+                if p.flatten_rows {
+                    row_flatten_masked(&z, 3, 2.5)
+                } else {
+                    z
+                },
+            )
         })
         .collect();
     let mut info = FrontInfo::default();
-    let s_px = if p.smooth_nm > 0.0 { p.smooth_nm / f } else { 0.0 };
+    let s_px = if p.smooth_nm > 0.0 {
+        p.smooth_nm / f
+    } else {
+        0.0
+    };
     let both = find(&flat, Dir::Trace).is_some() && find(&flat, Dir::Retrace).is_some();
     let mut xshift: Option<Grid> = None;
     let mut half_diff: Option<Grid> = None;
@@ -590,12 +678,19 @@ pub fn prepare(channels: &[Channel], nm_per_px: (f64, f64), p: &FrontParams) -> 
         fused = flat[0].1.clone();
     }
     let run = 9usize.max(round_half_even(p.d_max_nm / f) as usize);
-    let mask = if p.mask_scars { scar_mask(&fused, half_diff.as_ref(), run) } else { Mask::new(w, h) };
+    let mask = if p.mask_scars {
+        scar_mask(&fused, half_diff.as_ref(), run)
+    } else {
+        Mask::new(w, h)
+    };
     info.scar_frac = mask.count() as f64 / (w * h).max(1) as f64;
     info.n_scar_rows = (0..h).filter(|&y| (0..w).any(|x| mask.get(x, y))).count();
     if mask.count() > 0 {
         fused = inpaint_rows(&fused, &mask);
-        aligned = aligned.into_iter().map(|(d, a)| (d, inpaint_rows(&a, &mask))).collect();
+        aligned = aligned
+            .into_iter()
+            .map(|(d, a)| (d, inpaint_rows(&a, &mask)))
+            .collect();
     }
     // noise: pixel noise before smoothing → the share left after smoothing
     let c_lp = if s_px > 0.0 {
@@ -604,13 +699,25 @@ pub fn prepare(channels: &[Channel], nm_per_px: (f64, f64), p: &FrontParams) -> 
     } else {
         1.0
     };
-    let raw_sigma = |a: &Grid| if s_px > 0.0 { smoothed_noise_sigma(a, s_px) / c_lp } else { noise_sigma(a) };
+    let raw_sigma = |a: &Grid| {
+        if s_px > 0.0 {
+            smoothed_noise_sigma(a, s_px) / c_lp
+        } else {
+            noise_sigma(a)
+        }
+    };
     let sig_dir: Vec<(Dir, f64)> = flat.iter().map(|(d, a)| (*d, raw_sigma(a))).collect();
     let sig_ind = sig_dir.iter().map(|(_, v)| v * v).sum::<f64>().sqrt() / sig_dir.len() as f64;
     let sig_meas = raw_sigma(&fused);
     let sig_raw = sig_ind.max(sig_meas);
     let sigma_tr = half_diff.as_ref().map(|hd| {
-        let v: Vec<f64> = hd.data.iter().zip(&mask.data).filter(|p| !*p.1).map(|p| *p.0).collect();
+        let v: Vec<f64> = hd
+            .data
+            .iter()
+            .zip(&mask.data)
+            .filter(|p| !*p.1)
+            .map(|p| *p.0)
+            .collect();
         mad_sigma(&v)
     });
     info.sigma_dir_raw_nm = sig_dir;
@@ -618,7 +725,11 @@ pub fn prepare(channels: &[Channel], nm_per_px: (f64, f64), p: &FrontParams) -> 
     info.sigma_fused_indep_raw_nm = sig_ind;
     info.sigma_fused_measured_raw_nm = sig_meas;
     info.sigma_tr_raw_nm = sigma_tr;
-    let zs = if s_px > 0.0 { gaussian_filter(&fused, s_px, Mode::Nearest) } else { fused.clone() };
+    let zs = if s_px > 0.0 {
+        gaussian_filter(&fused, s_px, Mode::Nearest)
+    } else {
+        fused.clone()
+    };
     let sigma = sig_raw * c_lp;
     // x derivative: height (Gaussian derivative) and the error signals (same smoothing) by inverse variance
     let s_g = s_px.max(0.7);
@@ -670,7 +781,11 @@ pub fn prepare(channels: &[Channel], nm_per_px: (f64, f64), p: &FrontParams) -> 
     let gx = num.map(|v| v / wsum);
     info.grad_noise_ratio = (1.0 / wsum / v_h).sqrt();
     // rings.py front_end
-    let ratio = if sig_meas > 0.0 { sig_raw / sig_meas } else { 1.0 };
+    let ratio = if sig_meas > 0.0 {
+        sig_raw / sig_meas
+    } else {
+        1.0
+    };
     let mut dirs: Vec<Dir> = vec![];
     for d in [Dir::Trace, Dir::Retrace] {
         if find(&flat, d).is_some() {
@@ -680,7 +795,16 @@ pub fn prepare(channels: &[Channel], nm_per_px: (f64, f64), p: &FrontParams) -> 
     let per_dir: Vec<(Dir, Grid)> = if dirs.len() == 2 {
         aligned
             .iter()
-            .map(|(d, a)| (*d, if s_px > 0.0 { gaussian_filter(a, s_px, Mode::Nearest) } else { a.clone() }))
+            .map(|(d, a)| {
+                (
+                    *d,
+                    if s_px > 0.0 {
+                        gaussian_filter(a, s_px, Mode::Nearest)
+                    } else {
+                        a.clone()
+                    },
+                )
+            })
             .collect()
     } else {
         vec![]
@@ -723,12 +847,18 @@ pub const MIN_PROMINENCE: f64 = 1.3;
 pub fn lateral_scale_auto(z: &Grid, nm_per_px: f64) -> (f64, String) {
     let (d, prom) = estimate_ring_diameter(z, nm_per_px, 28);
     if prom < MIN_PROMINENCE {
-        return (1.0, format!("尺度の推定が当てにならない(直径 {d:.1} nm・際立ち {prom:.2})ので合わせない"));
+        return (
+            1.0,
+            format!("尺度の推定が当てにならない(直径 {d:.1} nm・際立ち {prom:.2})ので合わせない"),
+        );
     }
     let k = d / D_REF_NM;
     let note = format!("推定した直径 {d:.1} nm(際立ち {prom:.2})");
     if k < MIN_SCALE {
-        return (1.0, format!("{note}: 倍率 {k:.2} < {MIN_SCALE} なので合わせない"));
+        return (
+            1.0,
+            format!("{note}: 倍率 {k:.2} < {MIN_SCALE} なので合わせない"),
+        );
     }
     (k, note)
 }
@@ -736,7 +866,11 @@ pub fn lateral_scale_auto(z: &Grid, nm_per_px: f64) -> (f64, String) {
 /// `_first_order_flatten`: subtract a per-row least-squares line in x normalised to [0, 1].
 pub fn first_order_flatten(z: &Grid) -> Grid {
     let n = z.w;
-    let xs: Vec<f64> = if n > 1 { (0..n).map(|i| i as f64 / (n - 1) as f64).collect() } else { vec![0.0] };
+    let xs: Vec<f64> = if n > 1 {
+        (0..n).map(|i| i as f64 / (n - 1) as f64).collect()
+    } else {
+        vec![0.0]
+    };
     let mut out = z.clone();
     for y in 0..z.h {
         let (a, b) = polyfit1(&xs, z.row(y));
@@ -750,7 +884,10 @@ pub fn first_order_flatten(z: &Grid) -> Grid {
 /// `np.geomspace(a, b, n)`.
 fn geomspace(a: f64, b: f64, n: usize) -> Vec<f64> {
     let (la, lb) = (a.log10(), b.log10());
-    let mut v: Vec<f64> = crate::stats::linspace(la, lb, n, true).iter().map(|&e| 10f64.powf(e)).collect();
+    let mut v: Vec<f64> = crate::stats::linspace(la, lb, n, true)
+        .iter()
+        .map(|&e| 10f64.powf(e))
+        .collect();
     if n > 0 {
         v[0] = a;
         v[n - 1] = b;
@@ -783,7 +920,9 @@ pub fn estimate_ring_diameter(z: &Grid, nm_per_px: f64, n_scales: usize) -> (f64
             let hr = (r - 2.0 * s).max(0.6 * r);
             for y in 0..n {
                 for x in 0..n {
-                    let rho = ((x as f64 - big_r as f64).powi(2) + (y as f64 - big_r as f64).powi(2)).sqrt();
+                    let rho = ((x as f64 - big_r as f64).powi(2)
+                        + (y as f64 - big_r as f64).powi(2))
+                    .sqrt();
                     rim.set(x, y, (-0.5 * ((rho - r) / s).powi(2)).exp());
                     hole.set(x, y, if rho < hr { 1.0 } else { 0.0 });
                 }
@@ -801,14 +940,20 @@ pub fn estimate_ring_diameter(z: &Grid, nm_per_px: f64, n_scales: usize) -> (f64
             let resp = full.crop(big_r, big_r, z.w - big_r, z.h - big_r);
             let size = 3usize.max((1.2 * r) as usize);
             let mx = maximum_filter(&resp, size, Mode::Reflect);
-            let mut vals: Vec<f64> =
-                resp.data.iter().zip(&mx.data).filter(|(a, b)| *a == *b && **a > 0.0).map(|p| *p.0).collect();
+            let mut vals: Vec<f64> = resp
+                .data
+                .iter()
+                .zip(&mx.data)
+                .filter(|(a, b)| *a == *b && **a > 0.0)
+                .map(|p| *p.0)
+                .collect();
             if vals.is_empty() {
                 return 0.0;
             }
             vals.sort_by(|a, b| b.partial_cmp(a).unwrap());
-            let nkeep =
-                5usize.max((0.3 * resp.data.len() as f64 / (std::f64::consts::PI * r * r * 4.0)) as usize);
+            let nkeep = 5usize.max(
+                (0.3 * resp.data.len() as f64 / (std::f64::consts::PI * r * r * 4.0)) as usize,
+            );
             let top = &vals[..nkeep.min(vals.len())];
             let med = median(&resp.data);
             let dev: Vec<f64> = resp.data.iter().map(|v| (v - med).abs()).collect();

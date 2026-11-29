@@ -25,7 +25,13 @@ pub fn grey_closing_disk(g: &Grid, r: f64, mode: Mode) -> Grid {
 
 /// Grey opening/closing with an arbitrary flat footprint given as chords.
 pub fn grey_opening_chords(g: &Grid, chords: &[(isize, usize)], mode: Mode) -> Grid {
-    rank_chords(&rank_chords(g, chords, false, mode, 0.0), chords, true, mode, 0.0)
+    rank_chords(
+        &rank_chords(g, chords, false, mode, 0.0),
+        chords,
+        true,
+        mode,
+        0.0,
+    )
 }
 
 /// `grey_erosion(z, footprint=isfinite(T), structure=-T, mode)` for a non-flat structuring element `t`

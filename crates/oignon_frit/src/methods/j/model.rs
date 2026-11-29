@@ -39,7 +39,11 @@ impl TreeModel {
             let mut nd = &self.nodes[root as usize];
             while !nd.leaf {
                 let v = x[nd.feature as usize];
-                let go_left = if v.is_nan() { nd.missing_left } else { (v as f64) <= nd.threshold };
+                let go_left = if v.is_nan() {
+                    nd.missing_left
+                } else {
+                    (v as f64) <= nd.threshold
+                };
                 nd = &self.nodes[if go_left { nd.left } else { nd.right } as usize];
             }
             raw += nd.value;
@@ -108,12 +112,31 @@ fn read_model(r: &mut Reader, prefix: &str) -> TreeModel {
         let fl = r.u8();
         let leaf = fl & 1 != 0;
         if !leaf {
-            assert!(feature >= 0 && (feature as usize) < nf, "j_model.bin: bad feature index");
-            assert!((left as usize) < n_nodes && (right as usize) < n_nodes, "j_model.bin: bad child index");
+            assert!(
+                feature >= 0 && (feature as usize) < nf,
+                "j_model.bin: bad feature index"
+            );
+            assert!(
+                (left as usize) < n_nodes && (right as usize) < n_nodes,
+                "j_model.bin: bad child index"
+            );
         }
-        nodes.push(Node { feature: feature.max(0) as u32, threshold, value, left, right, leaf, missing_left: fl & 2 != 0 });
+        nodes.push(Node {
+            feature: feature.max(0) as u32,
+            threshold,
+            value,
+            left,
+            right,
+            leaf,
+            missing_left: fl & 2 != 0,
+        });
     }
-    TreeModel { baseline, names, roots, nodes }
+    TreeModel {
+        baseline,
+        names,
+        roots,
+        nodes,
+    }
 }
 
 fn parse(b: &[u8]) -> JModel {
@@ -133,8 +156,16 @@ pub fn model() -> &'static JModel {
     static M: OnceLock<JModel> = OnceLock::new();
     M.get_or_init(|| {
         let m = parse(BLOB);
-        assert_eq!(m.pixel.names, super::feature_names(), "j_model.bin: pixel features differ from the code");
-        assert_eq!(m.ring.names, super::ring_feature_names(), "j_model.bin: ring features differ from the code");
+        assert_eq!(
+            m.pixel.names,
+            super::feature_names(),
+            "j_model.bin: pixel features differ from the code"
+        );
+        assert_eq!(
+            m.ring.names,
+            super::ring_feature_names(),
+            "j_model.bin: ring features differ from the code"
+        );
         m
     })
 }

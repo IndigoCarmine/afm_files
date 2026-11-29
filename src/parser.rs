@@ -951,7 +951,9 @@ pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
     let mut size: Option<(f32, f32)> = None;
     for info in &infos {
         let block = &blocks[info.index];
-        let label0 = format!("{} {}", info.name, info.direction.trim()).trim().to_string();
+        let label0 = format!("{} {}", info.name, info.direction.trim())
+            .trim()
+            .to_string();
         let (is_height, is_error) = channel_kind(&label0);
         if !is_height && !is_error {
             continue;
@@ -972,8 +974,18 @@ pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
         }
         let raw = &bytes[off..off + need];
         let mut vals: Vec<f64> = match bpp {
-            2 => raw.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f64).collect(),
-            _ => raw.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect(),
+            2 => raw
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| i16::from_le_bytes([c[0], c[1]]) as f64)
+                .collect(),
+            _ => raw
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64)
+                .collect(),
         };
         // stored bottom row first
         let mut flipped = Vec::with_capacity(vals.len());
@@ -988,7 +1000,9 @@ pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
                 let z = block
                     .fields
                     .iter()
-                    .find_map(|(k, v)| (k.ends_with(":Z scale") || k == "Z scale").then_some(v.as_str()))
+                    .find_map(|(k, v)| {
+                        (k.ends_with(":Z scale") || k == "Z scale").then_some(v.as_str())
+                    })
                     .unwrap_or("");
                 match parse_float_before_unit(z, "V/LSB") {
                     Some(v) => {
@@ -1021,7 +1035,12 @@ pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
             }
         }
         if size.is_none() && is_height {
-            size = Some(parse_scan_size_nm_xy(&conditions, &block.fields, cols, rows));
+            size = Some(parse_scan_size_nm_xy(
+                &conditions,
+                &block.fields,
+                cols,
+                rows,
+            ));
         }
         let mut label = label0.clone();
         let mut n = 2;
@@ -1048,7 +1067,6 @@ pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
         instrument_id: instrument_id(&conditions),
     })
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1359,16 +1377,28 @@ mod tests {
         fn npy_f64(p: &std::path::Path) -> Vec<f64> {
             let b = std::fs::read(p).unwrap();
             let hl = u16::from_le_bytes([b[8], b[9]]) as usize;
-            b[10 + hl..].chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()
+            b[10 + hl..]
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| f64::from_le_bytes(*c))
+                .collect()
         }
         let got = load_spm_channels(spm).unwrap();
         let meta = std::fs::read_to_string(fx.join("meta.json")).unwrap();
         for (k, ch) in got.channels.iter().enumerate() {
-            assert!(meta.contains(&format!("\"{}\"", ch.label)), "label {}", ch.label);
+            assert!(
+                meta.contains(&format!("\"{}\"", ch.label)),
+                "label {}",
+                ch.label
+            );
             let want = npy_f64(&fx.join(format!("ch{k}.npy")));
             assert_eq!(want.len(), ch.data.len());
             let scale = want.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-            let d = want.iter().zip(&ch.data).fold(0.0f64, |m, (a, b)| m.max((a - *b as f64).abs()));
+            let d = want
+                .iter()
+                .zip(&ch.data)
+                .fold(0.0f64, |m, (a, b)| m.max((a - *b as f64).abs()));
             assert!(d <= 1e-5 * scale, "{}: max diff {d}", ch.label);
         }
     }

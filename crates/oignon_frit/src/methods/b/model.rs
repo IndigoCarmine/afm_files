@@ -29,7 +29,9 @@ fn sigm(t: f64) -> f64 {
 /// `_torus`: p = [b0, bx, by, h, cx, cy, R, w, a, b, κ];
 /// `z = b0 + bx·x + by·y + h·(m(φ)·exp(−(ρ−R)²/2w²) + κ·S(ρ))`, `S = 1/(1 + exp((ρ−R)/0.6w))`.
 pub fn torus(p: &[f64], x: &[f64], y: &[f64]) -> Vec<f64> {
-    let (b0, bx, by, h, cx, cy, r, w, ma, mb, kap) = (p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10]);
+    let (b0, bx, by, h, cx, cy, r, w, ma, mb, kap) = (
+        p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10],
+    );
     x.iter()
         .zip(y)
         .map(|(&xi, &yi)| {
@@ -76,7 +78,8 @@ pub fn torus_jac(p: &[f64], x: &[f64], y: &[f64]) -> DMatrix<f64> {
 
 /// `_blob`: solid Gaussian particle, p = [b0, bx, by, h, cx, cy, s, a, b].
 pub fn blob(p: &[f64], x: &[f64], y: &[f64]) -> Vec<f64> {
-    let (b0, bx, by, h, cx, cy, sg, ma, mb) = (p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]);
+    let (b0, bx, by, h, cx, cy, sg, ma, mb) =
+        (p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]);
     x.iter()
         .zip(y)
         .map(|(&xi, &yi)| {
@@ -113,7 +116,18 @@ pub fn blob_jac(p: &[f64], x: &[f64], y: &[f64]) -> DMatrix<f64> {
 /// `_ell_core` for one point → (dx, dy, u, v, rn, t, g).
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn ell_core(xi: f64, yi: f64, cx: f64, cy: f64, c: f64, s: f64, rx: f64, ry: f64, r: f64, w: f64) -> (f64, f64, f64, f64, f64, f64, f64) {
+fn ell_core(
+    xi: f64,
+    yi: f64,
+    cx: f64,
+    cy: f64,
+    c: f64,
+    s: f64,
+    rx: f64,
+    ry: f64,
+    r: f64,
+    w: f64,
+) -> (f64, f64, f64, f64, f64, f64, f64) {
     let (dx, dy) = (xi - cx, yi - cy);
     let (u, v) = (c * dx + s * dy, -s * dx + c * dy);
     let rn = ((u / rx).powi(2) + (v / ry).powi(2)).sqrt().max(1e-9);
@@ -124,7 +138,8 @@ fn ell_core(xi: f64, yi: f64, cx: f64, cy: f64, c: f64, s: f64, rx: f64, ry: f64
 
 /// `_ellipse`: elliptic torus, p = [b0, bx, by, h, cx, cy, R, w, ε, θ, a, b] (Rx = R·e^ε, Ry = R·e^−ε).
 pub fn ellipse(p: &[f64], x: &[f64], y: &[f64]) -> Vec<f64> {
-    let (b0, bx, by, h, cx, cy, r, w, eps, th) = (p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]);
+    let (b0, bx, by, h, cx, cy, r, w, eps, th) =
+        (p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]);
     let (c, s) = (th.cos(), th.sin());
     let (rx, ry) = (r * eps.exp(), r * (-eps).exp());
     x.iter()
@@ -138,7 +153,8 @@ pub fn ellipse(p: &[f64], x: &[f64], y: &[f64]) -> Vec<f64> {
 }
 
 pub fn ellipse_jac(p: &[f64], x: &[f64], y: &[f64]) -> DMatrix<f64> {
-    let (h, cx, cy, r, w, eps, th, ma, mb) = (p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11]);
+    let (h, cx, cy, r, w, eps, th, ma, mb) =
+        (p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11]);
     let (c, s) = (th.cos(), th.sin());
     let (rx, ry) = (r * eps.exp(), r * (-eps).exp());
     let n = x.len();

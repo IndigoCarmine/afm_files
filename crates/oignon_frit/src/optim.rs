@@ -126,7 +126,9 @@ pub enum LsqError {
 impl fmt::Display for LsqError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            LsqError::BoundsOrder => "Each lower bound must be strictly less than each upper bound.",
+            LsqError::BoundsOrder => {
+                "Each lower bound must be strictly less than each upper bound."
+            }
             LsqError::OutsideBounds => "Initial guess is outside of provided bounds",
             LsqError::NonFiniteInitial => "Residuals are not finite in the initial point.",
             LsqError::BadShape => "Inconsistent shapes between bounds and `x0`.",
@@ -146,7 +148,8 @@ fn norm(v: &[f64]) -> f64 {
 }
 
 fn norm_inf(v: &[f64]) -> f64 {
-    v.iter().fold(0.0, |m, a| if a.abs() > m { a.abs() } else { m })
+    v.iter()
+        .fold(0.0, |m, a| if a.abs() > m { a.abs() } else { m })
 }
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {
@@ -229,7 +232,11 @@ fn scale_for_robust(j: &mut DMatrix<f64>, f: &mut [f64], r1: &[f64], r2: &[f64])
 }
 
 /// Apply the loss to fresh residuals: returns (cost, scaled J, scaled f).
-fn apply_loss(lf: &Option<LossFn>, mut j: DMatrix<f64>, f: &[f64]) -> (f64, DMatrix<f64>, Vec<f64>) {
+fn apply_loss(
+    lf: &Option<LossFn>,
+    mut j: DMatrix<f64>,
+    f: &[f64],
+) -> (f64, DMatrix<f64>, Vec<f64>) {
     let mut fs = f.to_vec();
     match lf {
         None => (0.5 * dot(f, f), j, fs),
@@ -244,13 +251,17 @@ fn apply_loss(lf: &Option<LossFn>, mut j: DMatrix<f64>, f: &[f64]) -> (f64, DMat
 
 fn compute_grad(j: &DMatrix<f64>, f: &[f64]) -> Vec<f64> {
     let (m, n) = j.shape();
-    (0..n).map(|k| (0..m).map(|i| j[(i, k)] * f[i]).sum()).collect()
+    (0..n)
+        .map(|k| (0..m).map(|i| j[(i, k)] * f[i]).sum())
+        .collect()
 }
 
 /// `compute_jac_scale` → (scale, scale_inv).
 fn compute_jac_scale(j: &DMatrix<f64>, old: Option<&[f64]>) -> (Vec<f64>, Vec<f64>) {
     let (m, n) = j.shape();
-    let mut inv: Vec<f64> = (0..n).map(|k| (0..m).map(|i| j[(i, k)] * j[(i, k)]).sum::<f64>().sqrt()).collect();
+    let mut inv: Vec<f64> = (0..n)
+        .map(|k| (0..m).map(|i| j[(i, k)] * j[(i, k)]).sum::<f64>().sqrt())
+        .collect();
     match old {
         None => {
             for v in inv.iter_mut() {
@@ -337,9 +348,17 @@ fn make_strictly_feasible(x: &[f64], lb: &[f64], ub: &[f64], rstep: f64) -> Vec<
     let active = find_active_constraints(x, lb, ub, rstep);
     for i in 0..x.len() {
         if active[i] == -1 {
-            xn[i] = if rstep == 0.0 { nextafter(lb[i], ub[i]) } else { lb[i] + rstep * 1f64.max(lb[i].abs()) };
+            xn[i] = if rstep == 0.0 {
+                nextafter(lb[i], ub[i])
+            } else {
+                lb[i] + rstep * 1f64.max(lb[i].abs())
+            };
         } else if active[i] == 1 {
-            xn[i] = if rstep == 0.0 { nextafter(ub[i], lb[i]) } else { ub[i] - rstep * 1f64.max(ub[i].abs()) };
+            xn[i] = if rstep == 0.0 {
+                nextafter(ub[i], lb[i])
+            } else {
+                ub[i] - rstep * 1f64.max(ub[i].abs())
+            };
         }
         if xn[i] < lb[i] || xn[i] > ub[i] {
             xn[i] = 0.5 * (lb[i] + ub[i]);
@@ -398,7 +417,13 @@ fn matvec(j: &DMatrix<f64>, s: &[f64]) -> Vec<f64> {
     out
 }
 
-fn build_quadratic_1d(j: &DMatrix<f64>, g: &[f64], s: &[f64], diag: Option<&[f64]>, s0: Option<&[f64]>) -> (f64, f64, f64) {
+fn build_quadratic_1d(
+    j: &DMatrix<f64>,
+    g: &[f64],
+    s: &[f64],
+    diag: Option<&[f64]>,
+    s0: Option<&[f64]>,
+) -> (f64, f64, f64) {
     let v = matvec(j, s);
     let mut a = dot(&v, &v);
     if let Some(dg) = diag {
@@ -450,7 +475,13 @@ fn evaluate_quadratic(j: &DMatrix<f64>, g: &[f64], s: &[f64], diag: Option<&[f64
     0.5 * q + dot(s, g)
 }
 
-fn update_tr_radius(delta: f64, ared: f64, pred: f64, step_norm: f64, bound_hit: bool) -> (f64, f64) {
+fn update_tr_radius(
+    delta: f64,
+    ared: f64,
+    pred: f64,
+    step_norm: f64,
+    bound_hit: bool,
+) -> (f64, f64) {
     let ratio = if pred > 0.0 {
         ared / pred
     } else if pred == 0.0 && ared == 0.0 {
@@ -467,7 +498,15 @@ fn update_tr_radius(delta: f64, ared: f64, pred: f64, step_norm: f64, bound_hit:
     (d, ratio)
 }
 
-fn check_termination(df: f64, f: f64, dx_norm: f64, x_norm: f64, ratio: f64, ftol: f64, xtol: f64) -> Option<i32> {
+fn check_termination(
+    df: f64,
+    f: f64,
+    dx_norm: f64,
+    x_norm: f64,
+    ratio: f64,
+    ftol: f64,
+    xtol: f64,
+) -> Option<i32> {
     let ftol_ok = df < ftol * f && ratio > 0.25;
     let xtol_ok = dx_norm < xtol * (xtol + x_norm);
     match (ftol_ok, xtol_ok) {
@@ -489,17 +528,28 @@ fn svd_of(a: DMatrix<f64>, f: &[f64]) -> Result<Svd, LsqError> {
     if a.iter().any(|v| !v.is_finite()) || f.iter().any(|v| !v.is_finite()) {
         return Err(LsqError::SvdNoConvergence);
     }
-    let svd = nalgebra::linalg::SVD::try_new(a, true, true, EPS, 0).ok_or(LsqError::SvdNoConvergence)?;
+    let svd =
+        nalgebra::linalg::SVD::try_new(a, true, true, EPS, 0).ok_or(LsqError::SvdNoConvergence)?;
     let u = svd.u.unwrap();
     let vt = svd.v_t.unwrap();
     let k = svd.singular_values.len();
     let fv = DVector::from_column_slice(f);
     let uf = u.transpose() * fv;
-    Ok(Svd { uf: uf.iter().cloned().collect(), s: svd.singular_values.iter().cloned().collect(), v: vt.transpose().columns(0, k).into_owned() })
+    Ok(Svd {
+        uf: uf.iter().cloned().collect(),
+        s: svd.singular_values.iter().cloned().collect(),
+        v: vt.transpose().columns(0, k).into_owned(),
+    })
 }
 
 /// `solve_lsq_trust_region` → (p, alpha).
-fn solve_lsq_trust_region(n: usize, m: usize, sv: &Svd, delta: f64, initial_alpha: f64) -> (Vec<f64>, f64) {
+fn solve_lsq_trust_region(
+    n: usize,
+    m: usize,
+    sv: &Svd,
+    delta: f64,
+    initial_alpha: f64,
+) -> (Vec<f64>, f64) {
     let s = &sv.s;
     let uf = &sv.uf;
     let k = s.len();
@@ -518,10 +568,17 @@ fn solve_lsq_trust_region(n: usize, m: usize, sv: &Svd, delta: f64, initial_alph
         let pv: Vec<f64> = (0..k).map(|i| suf[i] / denom[i]).collect();
         let p_norm = norm(&pv);
         let phi = p_norm - delta;
-        let phi_prime = -(0..k).map(|i| suf[i] * suf[i] / denom[i].powi(3)).sum::<f64>() / p_norm;
+        let phi_prime = -(0..k)
+            .map(|i| suf[i] * suf[i] / denom[i].powi(3))
+            .sum::<f64>()
+            / p_norm;
         (phi, phi_prime)
     };
-    let full_rank = if m >= n { s[k - 1] > EPS * m as f64 * s[0] } else { false };
+    let full_rank = if m >= n {
+        s[k - 1] > EPS * m as f64 * s[0]
+    } else {
+        false
+    };
     if full_rank {
         let w: Vec<f64> = (0..k).map(|i| uf[i] / s[i]).collect();
         let p: Vec<f64> = vdot(&w).iter().map(|v| -v).collect();
@@ -605,7 +662,11 @@ fn select_step(
     let mut r_stride = to_bound.min(to_tr);
     let (r_stride_l, r_stride_u) = if r_stride > 0.0 {
         let l = (1.0 - theta) * p_stride / r_stride;
-        let u = if r_stride == to_bound { theta * to_bound } else { to_tr };
+        let u = if r_stride == to_bound {
+            theta * to_bound
+        } else {
+            to_tr
+        };
         (l, u)
     } else {
         (0.0, -1.0)
@@ -632,7 +693,11 @@ fn select_step(
     let mut ag: Vec<f64> = (0..n).map(|i| d[i] * ag_h[i]).collect();
     let to_tr = delta / norm(&ag_h);
     let (to_bound, _) = step_size_to_bound(x, &ag, lb, ub);
-    let ag_stride0 = if to_bound < to_tr { theta * to_bound } else { to_tr };
+    let ag_stride0 = if to_bound < to_tr {
+        theta * to_bound
+    } else {
+        to_tr
+    };
     let (a, b, _) = build_quadratic_1d(j_h, g_h, &ag_h, Some(diag_h), None);
     let (ag_stride, ag_value) = minimize_quadratic_1d(a, b, 0.0, ag_stride0, 0.0);
     for i in 0..n {
@@ -653,14 +718,27 @@ fn select_step(
 ///
 /// `fun(x)` returns the `m` residuals, `jac(x)` the `m × n` Jacobian. Errors are the `ValueError`s scipy
 /// raises before iterating (bounds, non-finite initial residuals) and a failed SVD (`LinAlgError`).
-pub fn least_squares<F, J>(mut fun: F, mut jac: J, x0: &[f64], opts: &LsqOptions) -> Result<LsqResult, LsqError>
+pub fn least_squares<F, J>(
+    mut fun: F,
+    mut jac: J,
+    x0: &[f64],
+    opts: &LsqOptions,
+) -> Result<LsqResult, LsqError>
 where
     F: FnMut(&[f64]) -> Vec<f64>,
     J: FnMut(&[f64]) -> DMatrix<f64>,
 {
     let n = x0.len();
-    let lb: Vec<f64> = if opts.lb.is_empty() { vec![f64::NEG_INFINITY; n] } else { opts.lb.clone() };
-    let ub: Vec<f64> = if opts.ub.is_empty() { vec![f64::INFINITY; n] } else { opts.ub.clone() };
+    let lb: Vec<f64> = if opts.lb.is_empty() {
+        vec![f64::NEG_INFINITY; n]
+    } else {
+        opts.lb.clone()
+    };
+    let ub: Vec<f64> = if opts.ub.is_empty() {
+        vec![f64::INFINITY; n]
+    } else {
+        opts.ub.clone()
+    };
     if lb.len() != n || ub.len() != n {
         return Err(LsqError::BadShape);
     }
@@ -673,7 +751,11 @@ where
     let fixed_scale: Option<Vec<f64>> = match &opts.x_scale {
         XScale::Jac => None,
         XScale::Fixed(v) => {
-            let v = if v.is_empty() { vec![1.0; n] } else { v.clone() };
+            let v = if v.is_empty() {
+                vec![1.0; n]
+            } else {
+                v.clone()
+            };
             if v.len() != n || v.iter().any(|s| !s.is_finite() || *s <= 0.0) {
                 return Err(LsqError::BadXScale);
             }
@@ -691,11 +773,24 @@ where
     }
     let lf = match opts.loss {
         Loss::Linear => None,
-        l => Some(LossFn { loss: l, c: opts.f_scale }),
+        l => Some(LossFn {
+            loss: l,
+            c: opts.f_scale,
+        }),
     };
     let max_nfev = opts.max_nfev.unwrap_or(100 * n);
-    let bounded = !(lb.iter().all(|v| *v == f64::NEG_INFINITY) && ub.iter().all(|v| *v == f64::INFINITY));
-    let st = TrfState { lb: &lb, ub: &ub, lf: &lf, fixed_scale, max_nfev, ftol: opts.ftol, xtol: opts.xtol, gtol: opts.gtol };
+    let bounded =
+        !(lb.iter().all(|v| *v == f64::NEG_INFINITY) && ub.iter().all(|v| *v == f64::INFINITY));
+    let st = TrfState {
+        lb: &lb,
+        ub: &ub,
+        lf: &lf,
+        fixed_scale,
+        max_nfev,
+        ftol: opts.ftol,
+        xtol: opts.xtol,
+        gtol: opts.gtol,
+    };
     if bounded {
         trf_bounds(&mut fun, &mut jac, x0, f0, j0, &st)
     } else {
@@ -725,7 +820,14 @@ fn scale_j_cols(j: &DMatrix<f64>, d: &[f64]) -> DMatrix<f64> {
     out
 }
 
-fn trf_bounds<F, J>(fun: &mut F, jac: &mut J, x0: Vec<f64>, f0: Vec<f64>, j0: DMatrix<f64>, st: &TrfState) -> Result<LsqResult, LsqError>
+fn trf_bounds<F, J>(
+    fun: &mut F,
+    jac: &mut J,
+    x0: Vec<f64>,
+    f0: Vec<f64>,
+    j0: DMatrix<f64>,
+    st: &TrfState,
+) -> Result<LsqResult, LsqError>
 where
     F: FnMut(&[f64]) -> Vec<f64>,
     J: FnMut(&[f64]) -> DMatrix<f64>,
@@ -750,7 +852,11 @@ where
             v[i] *= scale_inv[i];
         }
     }
-    let mut delta = norm(&(0..n).map(|i| x0[i] * scale_inv[i] / v[i].sqrt()).collect::<Vec<_>>());
+    let mut delta = norm(
+        &(0..n)
+            .map(|i| x0[i] * scale_inv[i] / v[i].sqrt())
+            .collect::<Vec<_>>(),
+    );
     if delta == 0.0 {
         delta = 1.0;
     }
@@ -794,7 +900,8 @@ where
             let (p_h, a) = solve_lsq_trust_region(n, m, &sv, delta, alpha);
             alpha = a;
             let p: Vec<f64> = (0..n).map(|i| d[i] * p_h[i]).collect();
-            let (step, step_h, pred) = select_step(&x, &j_h, &diag_h, &g_h, p, p_h, &d, delta, lb, ub, theta);
+            let (step, step_h, pred) =
+                select_step(&x, &j_h, &diag_h, &g_h, p, p_h, &d, delta, lb, ub, theta);
             let xs: Vec<f64> = (0..n).map(|i| x[i] + step[i]).collect();
             x_new = make_strictly_feasible(&xs, lb, ub, 0.0);
             f_new = fun(&x_new);
@@ -809,9 +916,23 @@ where
                 None => 0.5 * dot(&f_new, &f_new),
             };
             actual_reduction = cost - cost_new;
-            let (delta_new, ratio) = update_tr_radius(delta, actual_reduction, pred, step_h_norm, step_h_norm > 0.95 * delta);
+            let (delta_new, ratio) = update_tr_radius(
+                delta,
+                actual_reduction,
+                pred,
+                step_h_norm,
+                step_h_norm > 0.95 * delta,
+            );
             let step_norm = norm(&step);
-            termination = check_termination(actual_reduction, cost, step_norm, norm(&x), ratio, st.ftol, st.xtol);
+            termination = check_termination(
+                actual_reduction,
+                cost,
+                step_norm,
+                norm(&x),
+                ratio,
+                st.ftol,
+                st.xtol,
+            );
             if termination.is_some() {
                 break;
             }
@@ -837,10 +958,27 @@ where
     }
     let status = termination.unwrap_or(0);
     let active_mask = find_active_constraints(&x, lb, ub, st.xtol);
-    Ok(LsqResult { x, cost, fun: f_true, grad: g, optimality: g_norm, active_mask, nfev, njev, status })
+    Ok(LsqResult {
+        x,
+        cost,
+        fun: f_true,
+        grad: g,
+        optimality: g_norm,
+        active_mask,
+        nfev,
+        njev,
+        status,
+    })
 }
 
-fn trf_no_bounds<F, J>(fun: &mut F, jac: &mut J, x0: Vec<f64>, f0: Vec<f64>, j0: DMatrix<f64>, st: &TrfState) -> Result<LsqResult, LsqError>
+fn trf_no_bounds<F, J>(
+    fun: &mut F,
+    jac: &mut J,
+    x0: Vec<f64>,
+    f0: Vec<f64>,
+    j0: DMatrix<f64>,
+    st: &TrfState,
+) -> Result<LsqResult, LsqError>
 where
     F: FnMut(&[f64]) -> Vec<f64>,
     J: FnMut(&[f64]) -> DMatrix<f64>,
@@ -899,9 +1037,23 @@ where
                 None => 0.5 * dot(&f_new, &f_new),
             };
             actual_reduction = cost - cost_new;
-            let (delta_new, ratio) = update_tr_radius(delta, actual_reduction, pred, step_h_norm, step_h_norm > 0.95 * delta);
+            let (delta_new, ratio) = update_tr_radius(
+                delta,
+                actual_reduction,
+                pred,
+                step_h_norm,
+                step_h_norm > 0.95 * delta,
+            );
             let step_norm = norm(&step);
-            termination = check_termination(actual_reduction, cost, step_norm, norm(&x), ratio, st.ftol, st.xtol);
+            termination = check_termination(
+                actual_reduction,
+                cost,
+                step_norm,
+                norm(&x),
+                ratio,
+                st.ftol,
+                st.xtol,
+            );
             if termination.is_some() {
                 break;
             }
@@ -926,7 +1078,17 @@ where
         }
     }
     let status = termination.unwrap_or(0);
-    Ok(LsqResult { x, cost, fun: f_true, grad: g, optimality: g_norm, active_mask: vec![0; n], nfev, njev, status })
+    Ok(LsqResult {
+        x,
+        cost,
+        fun: f_true,
+        grad: g,
+        optimality: g_norm,
+        active_mask: vec![0; n],
+        nfev,
+        njev,
+        status,
+    })
 }
 
 // --------------------------------------------------------------------------------------------- //
@@ -948,13 +1110,26 @@ pub struct LmResult {
 /// the bounds and accepts it if the soft_l1 cost drops (else `λ ×= 4`, up to 1e10). Stops when the relative
 /// cost drop is ≤ `ftol` or no step lowers the cost.
 #[allow(clippy::too_many_arguments)]
-pub fn robust_lm<F, J>(mut fun: F, mut jac: J, p0: &[f64], lo: &[f64], hi: &[f64], f_scale: f64, max_iter: usize, ftol: f64) -> LmResult
+pub fn robust_lm<F, J>(
+    mut fun: F,
+    mut jac: J,
+    p0: &[f64],
+    lo: &[f64],
+    hi: &[f64],
+    f_scale: f64,
+    max_iter: usize,
+    ftol: f64,
+) -> LmResult
 where
     F: FnMut(&[f64]) -> Vec<f64>,
     J: FnMut(&[f64]) -> DMatrix<f64>,
 {
     let fs2 = f_scale * f_scale;
-    let cost_of = |r: &[f64]| -> f64 { r.iter().map(|v| fs2 * 2.0 * ((1.0 + v * v / fs2).sqrt() - 1.0)).sum() };
+    let cost_of = |r: &[f64]| -> f64 {
+        r.iter()
+            .map(|v| fs2 * 2.0 * ((1.0 + v * v / fs2).sqrt() - 1.0))
+            .sum()
+    };
     let n = p0.len();
     let clip = |v: &mut [f64]| {
         for i in 0..n {
@@ -966,7 +1141,11 @@ where
     clip(&mut p);
     let mut r = fun(&p);
     if r.iter().any(|v| !v.is_finite()) {
-        return LmResult { x: p, cost: f64::INFINITY, status: -1 };
+        return LmResult {
+            x: p,
+            cost: f64::INFINITY,
+            status: -1,
+        };
     }
     let mut cost = cost_of(&r);
     let mut lam = 1e-3;
@@ -1022,7 +1201,11 @@ where
                 cn = f64::INFINITY;
             } else {
                 rn = fun(&pn);
-                cn = if rn.iter().all(|v| v.is_finite()) { cost_of(&rn) } else { f64::INFINITY };
+                cn = if rn.iter().all(|v| v.is_finite()) {
+                    cost_of(&rn)
+                } else {
+                    f64::INFINITY
+                };
             }
             if cn < cost {
                 improved = true;
@@ -1044,5 +1227,9 @@ where
             break;
         }
     }
-    LmResult { x: p, cost: 0.5 * cost, status }
+    LmResult {
+        x: p,
+        cost: 0.5 * cost,
+        status,
+    }
 }

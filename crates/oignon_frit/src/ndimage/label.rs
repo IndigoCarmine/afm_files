@@ -96,7 +96,12 @@ pub fn find_objects(lab: &Labels, n: usize) -> Vec<Option<BBox>> {
             if v == 0 || v > n {
                 continue;
             }
-            let b = out[v - 1].get_or_insert(BBox { x0: x, y0: y, x1: x + 1, y1: y + 1 });
+            let b = out[v - 1].get_or_insert(BBox {
+                x0: x,
+                y0: y,
+                x1: x + 1,
+                y1: y + 1,
+            });
             b.x0 = b.x0.min(x);
             b.y0 = b.y0.min(y);
             b.x1 = b.x1.max(x + 1);
@@ -123,6 +128,14 @@ mod tests {
         assert_eq!(n8, 1);
         assert_eq!(l8.get(3, 0), 1);
         let b = find_objects(&l8, n8);
-        assert_eq!(b[0], Some(BBox { x0: 0, y0: 0, x1: 4, y1: 2 }));
+        assert_eq!(
+            b[0],
+            Some(BBox {
+                x0: 0,
+                y0: 0,
+                x1: 4,
+                y1: 2
+            })
+        );
     }
 }

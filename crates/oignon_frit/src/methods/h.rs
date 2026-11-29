@@ -158,7 +158,10 @@ pub fn evidence_check(
             return format!("x 微分にリングの形が無い (相関 {ncc:.2})");
         }
         if per_dir.is_some() {
-            let (a, b) = (ring.contrast_trace_nm.unwrap(), ring.contrast_retrace_nm.unwrap());
+            let (a, b) = (
+                ring.contrast_trace_nm.unwrap(),
+                ring.contrast_retrace_nm.unwrap(),
+            );
             if a.max(b) > 0.0 && a.min(b) < min_tr_ratio * a.max(b) {
                 return format!("Trace と Retrace で食い違う (くぼみ {a:.2} / {b:.2} nm)");
             }
@@ -190,7 +193,14 @@ pub fn detect_prepared_full(front: &Front, p: &Params) -> HResult {
                 rim_height_nm: g.rim_height_nm,
             })
             .collect();
-        let d = deconvolve_rings(&front.zs, f, core.sigma_nm, &tr, p.tip_half_nm, p.tip_fit_nm);
+        let d = deconvolve_rings(
+            &front.zs,
+            f,
+            core.sigma_nm,
+            &tr,
+            p.tip_half_nm,
+            p.tip_fit_nm,
+        );
         for (g, &(dc, dout)) in core.rings.iter_mut().zip(&d.per_ring) {
             g.d_center_deconv_nm = dc;
             g.d_outer_deconv_nm = dout;

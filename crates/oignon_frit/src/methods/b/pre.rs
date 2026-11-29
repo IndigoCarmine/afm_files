@@ -28,7 +28,11 @@ fn row_fit(z: &Grid, w: &[f64]) -> Grid {
         }
         let det = s0 * s2 - s1 * s1;
         let ok = det > 1e-9 * s0.max(1.0).powi(2);
-        let (a, b) = if ok { ((t0 * s2 - t1 * s1) / det, (s0 * t1 - s1 * t0) / det) } else { (t0 / s0.max(1e-12), 0.0) };
+        let (a, b) = if ok {
+            ((t0 * s2 - t1 * s1) / det, (s0 * t1 - s1 * t0) / det)
+        } else {
+            (t0 / s0.max(1e-12), 0.0)
+        };
         for c in 0..cols {
             out.data[r * cols + c] = a + b * x[c];
         }
@@ -66,7 +70,11 @@ pub fn preprocess(z0: &Grid, sx: f64, sy: f64, p: &Params) -> (Grid, Grid, f64) 
     let finite: Vec<bool> = z0.data.iter().map(|v| v.is_finite()).collect();
     let mut z = z0.clone();
     if !finite.iter().all(|&f| f) {
-        let fill = if finite.iter().any(|&f| f) { median(&z0.data) } else { 0.0 };
+        let fill = if finite.iter().any(|&f| f) {
+            median(&z0.data)
+        } else {
+            0.0
+        };
         for (v, &f) in z.data.iter_mut().zip(&finite) {
             if !f {
                 *v = fill;
@@ -77,7 +85,9 @@ pub fn preprocess(z0: &Grid, sx: f64, sy: f64, p: &Params) -> (Grid, Grid, f64) 
     // tilt from the column medians of the row-median-subtracted image
     let rm = row_medians(&z);
     let flat0 = Grid::from_fn(cols, rows, |x, y| z.get(x, y) - rm[y]);
-    let colmed: Vec<f64> = (0..cols).map(|c| median(&(0..rows).map(|r| flat0.get(c, r)).collect::<Vec<_>>())).collect();
+    let colmed: Vec<f64> = (0..cols)
+        .map(|c| median(&(0..rows).map(|r| flat0.get(c, r)).collect::<Vec<_>>()))
+        .collect();
     let xx: Vec<f64> = (0..cols).map(|c| c as f64).collect();
     let (a, b) = polyfit1(&xx, &colmed);
     let mut flat = Grid::from_fn(cols, rows, |x, y| z.get(x, y) - (a * x as f64 + b));
@@ -89,7 +99,13 @@ pub fn preprocess(z0: &Grid, sx: f64, sy: f64, p: &Params) -> (Grid, Grid, f64) 
     }
     let cross = cross_offsets();
     for _ in 0..3 {
-        let vals: Vec<f64> = flat.data.iter().zip(&w).filter(|(_, &wi)| wi > 0.0).map(|(v, _)| *v).collect();
+        let vals: Vec<f64> = flat
+            .data
+            .iter()
+            .zip(&w)
+            .filter(|(_, &wi)| wi > 0.0)
+            .map(|(v, _)| *v)
+            .collect();
         let (med, mad) = if vals.is_empty() {
             (0.0, 0.0)
         } else {
@@ -100,7 +116,12 @@ pub fn preprocess(z0: &Grid, sx: f64, sy: f64, p: &Params) -> (Grid, Grid, f64) 
         let lim = p.flatten_k * mad.max(1e-12);
         let feat = Mask::from_grid(&flat, |v| (v - med).abs() > lim);
         let feat = binary_dilation(&feat, &cross, 2);
-        w = feat.data.iter().zip(&finite).map(|(&f, &fi)| (!f && fi) as u8 as f64).collect();
+        w = feat
+            .data
+            .iter()
+            .zip(&finite)
+            .map(|(&f, &fi)| (!f && fi) as u8 as f64)
+            .collect();
         for r in 0..rows {
             let s: f64 = w[r * cols..(r + 1) * cols].iter().sum();
             if s < 0.1 * cols as f64 {
@@ -112,7 +133,15 @@ pub fn preprocess(z0: &Grid, sx: f64, sy: f64, p: &Params) -> (Grid, Grid, f64) 
         flat = z.sub(&row_fit(&z, &w));
     }
     let sigma = noise_sigma(&flat);
-    let s_px = if p.smooth_nm > 0.0 { p.smooth_nm / (sx * sy).sqrt() } else { 0.0 };
-    let smooth = if s_px >= 0.4 { gaussian_filter(&flat, s_px, Mode::Reflect) } else { flat.clone() };
+    let s_px = if p.smooth_nm > 0.0 {
+        p.smooth_nm / (sx * sy).sqrt()
+    } else {
+        0.0
+    };
+    let smooth = if s_px >= 0.4 {
+        gaussian_filter(&flat, s_px, Mode::Reflect)
+    } else {
+        flat.clone()
+    };
     (flat, smooth, sigma)
 }

@@ -75,7 +75,13 @@ impl Default for Params {
 
 /// `j.preprocess` → (smoothed image, σ).
 pub fn preprocess(z: &Grid, nm_per_px: f64, p: &Params) -> (Grid, f64) {
-    pre(z, nm_per_px, p.smooth_nm, p.flatten_rows, SigmaKind::Smoothed)
+    pre(
+        z,
+        nm_per_px,
+        p.smooth_nm,
+        p.flatten_rows,
+        SigmaKind::Smoothed,
+    )
 }
 
 /// j.py `RING_FEATURES`: 24 candidate features, then `px_<name>` of the 65 pixel features.
@@ -175,17 +181,26 @@ pub fn profile_radius(zs: &Grid, x: f64, y: f64, r_max: f64, n_rays: usize) -> O
     let c0 = np_mean(&first);
     let prof: Vec<f64> = sum.iter().map(|&s| s / n_rays as f64 - c0).collect();
     let j_lo = (round_half_even(0.6 / dr) as usize).max(1);
-    let peaks: Vec<usize> = (j_lo..m - 1).filter(|&j| prof[j] >= prof[j - 1] && prof[j] > prof[j + 1]).collect();
+    let peaks: Vec<usize> = (j_lo..m - 1)
+        .filter(|&j| prof[j] >= prof[j - 1] && prof[j] > prof[j + 1])
+        .collect();
     if peaks.is_empty() {
         return None;
     }
-    let top = peaks.iter().map(|&j| prof[j]).fold(f64::NEG_INFINITY, f64::max);
+    let top = peaks
+        .iter()
+        .map(|&j| prof[j])
+        .fold(f64::NEG_INFINITY, f64::max);
     if top <= 0.0 {
         return None;
     }
     let j = *peaks.iter().find(|&&j| prof[j] >= 0.5 * top)?;
     let den = prof[j - 1] - 2.0 * prof[j] + prof[j + 1];
-    let dj = if den < 0.0 { 0.5 * (prof[j - 1] - prof[j + 1]) / den } else { 0.0 };
+    let dj = if den < 0.0 {
+        0.5 * (prof[j - 1] - prof[j + 1]) / den
+    } else {
+        0.0
+    };
     Some(rs[j] + dj.clamp(-0.5, 0.5) * dr)
 }
 
@@ -265,10 +280,16 @@ fn candidates(
     let r_max = (p.d_max_nm / 2.0 / f).max(r_min);
     let maps = FeatureMaps::new(zs, sigma, f);
     let prob = probability_map(zs, &maps, f, &jm.pixel);
-    let pb = if p.peak_blur_px > 0.0 { gaussian_filter(&prob, p.peak_blur_px, Mode::Constant) } else { prob.clone() };
+    let pb = if p.peak_blur_px > 0.0 {
+        gaussian_filter(&prob, p.peak_blur_px, Mode::Constant)
+    } else {
+        prob.clone()
+    };
     let mx = rank_square_cval(&pb, 3, true, Mode::Constant, 0.0);
     let (rows, cols) = (zs.h, zs.w);
-    let mut peaks: Vec<usize> = (0..pb.data.len()).filter(|&i| pb.data[i] == mx.data[i] && pb.data[i] >= p_min).collect();
+    let mut peaks: Vec<usize> = (0..pb.data.len())
+        .filter(|&i| pb.data[i] == mx.data[i] && pb.data[i] >= p_min)
+        .collect();
     // np.argsort(-Pb[ys, xs], kind="stable")
     peaks.sort_by(|&a, &b| pb.data[b].partial_cmp(&pb.data[a]).unwrap());
     if peaks.is_empty() {
@@ -289,7 +310,12 @@ fn candidates(
         .enumerate()
         .map(|(k0, &i)| {
             let (xx, yy) = (i % cols, i / cols);
-            let (y0, y1, x0, x1) = (yy.saturating_sub(1), (yy + 2).min(rows), xx.saturating_sub(1), (xx + 2).min(cols));
+            let (y0, y1, x0, x1) = (
+                yy.saturating_sub(1),
+                (yy + 2).min(rows),
+                xx.saturating_sub(1),
+                (xx + 2).min(cols),
+            );
             let mut wv = vec![];
             let mut wx = vec![];
             let mut wy = vec![];
@@ -314,7 +340,10 @@ fn candidates(
                 r_max,
                 p.n_rays,
                 p.rim_rel_frac,
-                BasinOptions { min_top: 0.0, ..Default::default() },
+                BasinOptions {
+                    min_top: 0.0,
+                    ..Default::default()
+                },
             );
             let (mut fit, mut why) = match basin.refine(cx, cy) {
                 Ok(fit) => (Some(fit), None),
@@ -367,7 +396,12 @@ fn candidates(
                     truthy(ft.r_outer).map_or(nan, |v| v / ft.r),
                 ];
                 feat[5..18].copy_from_slice(&vals);
-                let ring = JRing { det, prob: prob_k, fit_ok: true, d_center_profile_nm: rp.map(|v| 2.0 * v * f) };
+                let ring = JRing {
+                    det,
+                    prob: prob_k,
+                    fit_ok: true,
+                    d_center_profile_nm: rp.map(|v| 2.0 * v * f),
+                };
                 (ring, r_out)
             } else if let Some(rpv) = rp {
                 let det = Detection {
@@ -386,10 +420,19 @@ fn candidates(
                 };
                 feat[2] = 0.0;
                 feat[16] = 1.0; // prof_ratio
-                let ring = JRing { det, prob: prob_k, fit_ok: false, d_center_profile_nm: Some(2.0 * rpv * f) };
+                let ring = JRing {
+                    det,
+                    prob: prob_k,
+                    fit_ok: false,
+                    d_center_profile_nm: Some(2.0 * rpv * f),
+                };
                 (ring, rpv)
             } else {
-                return PeakOut::Rej(None, (cx, cy), why.unwrap_or_else(|| "方位平均の山が無い".to_string()));
+                return PeakOut::Rej(
+                    None,
+                    (cx, cy),
+                    why.unwrap_or_else(|| "方位平均の山が無い".to_string()),
+                );
             };
             let g = &mut ring.det;
             g.at_edge = g.x_px - r_out < 0.0
@@ -405,7 +448,12 @@ fn candidates(
             feat[F_R_PX] = g.d_center_nm / 2.0 / f;
             feat[4] = g.d_center_nm;
             let px = pxf[k0 * N_FEATURES..(k0 + 1) * N_FEATURES].to_vec();
-            PeakOut::Cand(Box::new(Cand { ring, feat, px, r_out }))
+            PeakOut::Cand(Box::new(Cand {
+                ring,
+                feat,
+                px,
+                r_out,
+            }))
         })
         .collect();
     let mut out = vec![];
@@ -425,7 +473,10 @@ fn context(cands: &mut [Cand], pb: &Grid) {
     if cands.is_empty() {
         return;
     }
-    let xy: Vec<(f64, f64)> = cands.iter().map(|c| (c.ring.det.x_px, c.ring.det.y_px)).collect();
+    let xy: Vec<(f64, f64)> = cands
+        .iter()
+        .map(|c| (c.ring.det.x_px, c.ring.det.y_px))
+        .collect();
     let r: Vec<f64> = cands.iter().map(|c| c.feat[F_R_PX]).collect();
     let ro: Vec<f64> = cands.iter().map(|c| c.r_out.max(c.feat[F_R_PX])).collect();
     let pr: Vec<f64> = cands.iter().map(|c| c.ring.prob).collect();
@@ -435,11 +486,18 @@ fn context(cands: &mut [Cand], pb: &Grid) {
         .into_par_iter()
         .map(|i| {
             let big_r = r[i];
-            let dist: Vec<f64> = (0..n).map(|k| (xy[k].0 - xy[i].0).hypot(xy[k].1 - xy[i].1)).collect();
-            let inside: Vec<usize> = (0..n).filter(|&k| k != i && dist[k] < 0.8 * big_r && r[k] < 0.75 * big_r).collect();
-            let neigh: Vec<usize> = (0..n).filter(|&k| k != i && dist[k] < 2.5 * big_r).collect();
-            let sm: Vec<usize> =
-                (0..n).filter(|&k| k != i && r[k] < 0.75 * big_r && dist[k] < big_r + ro[k] + 1.0).collect();
+            let dist: Vec<f64> = (0..n)
+                .map(|k| (xy[k].0 - xy[i].0).hypot(xy[k].1 - xy[i].1))
+                .collect();
+            let inside: Vec<usize> = (0..n)
+                .filter(|&k| k != i && dist[k] < 0.8 * big_r && r[k] < 0.75 * big_r)
+                .collect();
+            let neigh: Vec<usize> = (0..n)
+                .filter(|&k| k != i && dist[k] < 2.5 * big_r)
+                .collect();
+            let sm: Vec<usize> = (0..n)
+                .filter(|&k| k != i && r[k] < 0.75 * big_r && dist[k] < big_r + ro[k] + 1.0)
+                .collect();
             let px: Vec<f64> = th.iter().map(|&t| xy[i].0 + big_r * t.cos()).collect();
             let py: Vec<f64> = th.iter().map(|&t| xy[i].1 + big_r * t.sin()).collect();
             let on = if sm.is_empty() {
@@ -447,13 +505,19 @@ fn context(cands: &mut [Cand], pb: &Grid) {
             } else {
                 let hit = (0..th.len())
                     .filter(|&a| {
-                        sm.iter().any(|&k| (px[a] - xy[k].0).hypot(py[a] - xy[k].1) < ro[k] + 1.0)
+                        sm.iter()
+                            .any(|&k| (px[a] - xy[k].0).hypot(py[a] - xy[k].1) < ro[k] + 1.0)
                     })
                     .count();
                 hit as f64 / th.len() as f64
             };
-            let pc: Vec<f64> = (0..th.len()).map(|a| linear_at(pb, px[a], py[a], Mode::Constant)).collect();
-            let max_in = inside.iter().map(|&k| pr[k]).fold(f64::NEG_INFINITY, f64::max);
+            let pc: Vec<f64> = (0..th.len())
+                .map(|a| linear_at(pb, px[a], py[a], Mode::Constant))
+                .collect();
+            let max_in = inside
+                .iter()
+                .map(|&k| pr[k])
+                .fold(f64::NEG_INFINITY, f64::max);
             let pn: Vec<f64> = neigh.iter().map(|&k| pr[k]).collect();
             [
                 inside.len() as f64,
@@ -486,7 +550,10 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> JResult
     let jm = model();
     let mut rejected = vec![];
     let (mut cands, prob, _pb) = candidates(zs, sigma, f, jm, p, p.p_cand, &mut rejected);
-    let q: Vec<f64> = cands.par_iter().map(|c| jm.ring.predict_proba(&ring_row(c))).collect();
+    let q: Vec<f64> = cands
+        .par_iter()
+        .map(|c| jm.ring.predict_proba(&ring_row(c)))
+        .collect();
     let mut acc: Vec<JRing> = vec![];
     for (c, &qi) in cands.iter_mut().zip(&q) {
         c.ring.det.score = qi;
@@ -494,7 +561,11 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> JResult
             acc.push(c.ring.clone());
         } else {
             let xy = (c.ring.det.x_px, c.ring.det.y_px);
-            rejected.push((Some(c.ring.clone()), xy, format!("候補の確率 {qi:.2} < {}", p.p_accept)));
+            rejected.push((
+                Some(c.ring.clone()),
+                xy,
+                format!("候補の確率 {qi:.2} < {}", p.p_accept),
+            ));
         }
     }
     acc.sort_by(|a, b| b.det.score.partial_cmp(&a.det.score).unwrap());
@@ -502,7 +573,8 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> JResult
     for g in acc {
         let rg = g.det.d_center_nm / 2.0 / f;
         let dup = kept.iter().any(|k| {
-            (g.det.x_px - k.det.x_px).hypot(g.det.y_px - k.det.y_px) < 0.6 * rg.max(k.det.d_center_nm / 2.0 / f)
+            (g.det.x_px - k.det.x_px).hypot(g.det.y_px - k.det.y_px)
+                < 0.6 * rg.max(k.det.d_center_nm / 2.0 / f)
         });
         if dup {
             let xy = (g.det.x_px, g.det.y_px);
@@ -511,8 +583,17 @@ pub fn detect_full(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> JResult
             kept.push(g);
         }
     }
-    kept.sort_by(|a, b| (a.det.y_px, a.det.x_px).partial_cmp(&(b.det.y_px, b.det.x_px)).unwrap());
-    JResult { rings: kept, rejected, sigma_nm: sigma, prob }
+    kept.sort_by(|a, b| {
+        (a.det.y_px, a.det.x_px)
+            .partial_cmp(&(b.det.y_px, b.det.x_px))
+            .unwrap()
+    });
+    JResult {
+        rings: kept,
+        rejected,
+        sigma_nm: sigma,
+        prob,
+    }
 }
 
 /// `j.detect_rings(zs, nm_per_px, params, preprocessed=True, sigma_nm=sigma)`.
@@ -523,7 +604,12 @@ pub fn detect(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> MethodResult
         rejected: r
             .rejected
             .into_iter()
-            .map(|(g, (x, y), reason)| Rejected { ring: g.map(|g| g.det), x_px: x, y_px: y, reason })
+            .map(|(g, (x, y), reason)| Rejected {
+                ring: g.map(|g| g.det),
+                x_px: x,
+                y_px: y,
+                reason,
+            })
             .collect(),
         sigma_nm: r.sigma_nm,
         warnings: vec![],

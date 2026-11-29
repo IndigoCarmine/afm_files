@@ -171,7 +171,11 @@ pub fn contour_geometry(r0: f64, coef: &[(f64, f64)], n_samples: usize, offset: 
 }
 
 /// `amplitudes(r0, coef, cov)`: (A_n, σ(A_n) (NaN without covariance), φ_n [deg]) for n = 2…
-pub fn amplitudes(r0: f64, coef: &[(f64, f64)], cov: Option<&[f64]>) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+pub fn amplitudes(
+    r0: f64,
+    coef: &[(f64, f64)],
+    cov: Option<&[f64]>,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let nc = coef.len();
     let mut amp = Vec::with_capacity(nc);
     let mut err = vec![f64::NAN; nc];
@@ -189,7 +193,11 @@ pub fn amplitudes(r0: f64, coef: &[(f64, f64)], cov: Option<&[f64]>) -> (Vec<f64
                 let vb = cov[(2 * k + 1) * dim + 2 * k + 1];
                 let cab = cov[2 * k * dim + 2 * k + 1];
                 let m2 = a * a + b * b;
-                let mut v = if m2 > 1e-12 * r0 * r0 { (a * a * va + b * b * vb + 2.0 * a * b * cab) / m2 } else { 0.5 * (va + vb) };
+                let mut v = if m2 > 1e-12 * r0 * r0 {
+                    (a * a * va + b * b * vb + 2.0 * a * b * cab) / m2
+                } else {
+                    0.5 * (va + vb)
+                };
                 if m2 < 4.0 * (va + vb) {
                     v = v.max(0.5 * (va + vb));
                 }
@@ -218,7 +226,11 @@ pub fn rim_fraction(hh: &[f64; 4]) -> f64 {
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for i in 0..360 {
         let th = i as f64 * (std::f64::consts::TAU / 360.0);
-        let h = 1.0 + hh[0] * th.cos() + hh[1] * th.sin() + hh[2] * (2.0 * th).cos() + hh[3] * (2.0 * th).sin();
+        let h = 1.0
+            + hh[0] * th.cos()
+            + hh[1] * th.sin()
+            + hh[2] * (2.0 * th).cos()
+            + hh[3] * (2.0 * th).sin();
         lo = lo.min(h);
         hi = hi.max(h);
     }
@@ -263,7 +275,11 @@ fn shape_fields(fit: &Torus, full: &Torus, nmax: usize, f_nm: f64, p: &ShapePara
     }
     let mut sig: Vec<usize> = (0..amp.len())
         .filter(|&k| {
-            let e = if err[k].is_finite() { err[k] } else { f64::INFINITY };
+            let e = if err[k].is_finite() {
+                err[k]
+            } else {
+                f64::INFINITY
+            };
             amp[k] >= p.sig_k * e && amp[k] >= floor_n(k + 2, p)
         })
         .map(|k| k + 2)
@@ -275,10 +291,38 @@ fn shape_fields(fit: &Torus, full: &Torus, nmax: usize, f_nm: f64, p: &ShapePara
         fit.coef.clear();
     }
     let (mut coef, src): (Vec<(f64, f64)>, &Torus) = match p.select {
-        Select::Sig => ((2..=nmax).map(|n| if sig.contains(&n) { full.coef[n - 2] } else { (0.0, 0.0) }).collect(), full),
-        Select::Bic => (fit.coef.iter().enumerate().map(|(k, &c)| if sig.contains(&(k + 2)) { c } else { (0.0, 0.0) }).collect(), &fit),
+        Select::Sig => (
+            (2..=nmax)
+                .map(|n| {
+                    if sig.contains(&n) {
+                        full.coef[n - 2]
+                    } else {
+                        (0.0, 0.0)
+                    }
+                })
+                .collect(),
+            full,
+        ),
+        Select::Bic => (
+            fit.coef
+                .iter()
+                .enumerate()
+                .map(|(k, &c)| {
+                    if sig.contains(&(k + 2)) {
+                        c
+                    } else {
+                        (0.0, 0.0)
+                    }
+                })
+                .collect(),
+            &fit,
+        ),
     };
-    let order = (0..coef.len()).filter(|k| sig.contains(&(k + 2))).map(|k| k + 2).max().unwrap_or(1);
+    let order = (0..coef.len())
+        .filter(|k| sig.contains(&(k + 2)))
+        .map(|k| k + 2)
+        .max()
+        .unwrap_or(1);
     coef.truncate(order - 1);
     let (r0, x, y) = (src.r0, src.x, src.y);
     let geo = contour_geometry(r0, &coef, p.n_samples, 0.0);
@@ -286,10 +330,35 @@ fn shape_fields(fit: &Torus, full: &Torus, nmax: usize, f_nm: f64, p: &ShapePara
     ShapeFit {
         order,
         n_max: nmax,
-        coef: coef.iter().enumerate().map(|(k, &(a, b))| (k + 2, round_to(a / r0, 5), round_to(b / r0, 5))).collect(),
-        amp: amp.iter().enumerate().map(|(k, &a)| (k + 2, round_to(a, 5))).collect(),
-        amp_err: err.iter().enumerate().map(|(k, &e)| (k + 2, if e.is_finite() { round_to(e, 5) } else { f64::NAN })).collect(),
-        phase_deg: ph.iter().enumerate().map(|(k, &v)| (k + 2, round_to(v, 2))).collect(),
+        coef: coef
+            .iter()
+            .enumerate()
+            .map(|(k, &(a, b))| (k + 2, round_to(a / r0, 5), round_to(b / r0, 5)))
+            .collect(),
+        amp: amp
+            .iter()
+            .enumerate()
+            .map(|(k, &a)| (k + 2, round_to(a, 5)))
+            .collect(),
+        amp_err: err
+            .iter()
+            .enumerate()
+            .map(|(k, &e)| {
+                (
+                    k + 2,
+                    if e.is_finite() {
+                        round_to(e, 5)
+                    } else {
+                        f64::NAN
+                    },
+                )
+            })
+            .collect(),
+        phase_deg: ph
+            .iter()
+            .enumerate()
+            .map(|(k, &v)| (k + 2, round_to(v, 2)))
+            .collect(),
         sig,
         x_px: x,
         y_px: y,
@@ -330,9 +399,23 @@ fn height_init(f: &Torus, pt: &Patch) -> Torus {
             out.push(pt.z[i]);
         }
     }
-    let b0 = if out.len() >= 5 { percentile(&out, 30.0) } else { percentile(&pt.z, 10.0) };
-    let h = if !rim.is_empty() { median(&rim) - b0 } else { percentile(&pt.z, 90.0) - b0 };
-    Torus { h: h.max(0.05), bg: [b0, 0.0, 0.0], hh: [0.0; 4], s: 0.0, ..f.clone() }
+    let b0 = if out.len() >= 5 {
+        percentile(&out, 30.0)
+    } else {
+        percentile(&pt.z, 10.0)
+    };
+    let h = if !rim.is_empty() {
+        median(&rim) - b0
+    } else {
+        percentile(&pt.z, 90.0) - b0
+    };
+    Torus {
+        h: h.max(0.05),
+        bg: [b0, 0.0, 0.0],
+        hh: [0.0; 4],
+        s: 0.0,
+        ..f.clone()
+    }
 }
 
 /// Output of one ring in one sweep: the N_max fit, and on the last sweep (selected fit, N_max fit, N_max).
@@ -364,7 +447,10 @@ fn fit_task(
     }
     // raise the order from 1 (circle), each from the previous solution
     let mut fits: Vec<(usize, Torus)> = vec![];
-    let mut prev = Torus { coef: vec![], ..init.clone() };
+    let mut prev = Torus {
+        coef: vec![],
+        ..init.clone()
+    };
     for n in 1..=nmax {
         let f = fit_image(&pt, &prev, n, lay.as_deref(), sig, p, refc);
         if !f.ok {
@@ -373,7 +459,11 @@ fn fit_task(
         fits.push((n, f.clone()));
         prev = f;
     }
-    let Some(full) = fits.iter().find(|(n, _)| *n == nmax).map(|(_, f)| f.clone()) else {
+    let Some(full) = fits
+        .iter()
+        .find(|(n, _)| *n == nmax)
+        .map(|(_, f)| f.clone())
+    else {
         return (None, None);
     };
     if !last {
@@ -382,7 +472,10 @@ fn fit_task(
     if p.select == Select::Bic {
         for n in 1..nmax {
             if !fits.iter().any(|(m, _)| *m == n) {
-                let start = Torus { coef: full.coef[..n - 1].to_vec(), ..full.clone() };
+                let start = Torus {
+                    coef: full.coef[..n - 1].to_vec(),
+                    ..full.clone()
+                };
                 let f = fit_image(&pt, &start, n, lay.as_deref(), sig, p, refc);
                 fits.push((n, f));
             }
@@ -390,7 +483,11 @@ fn fit_task(
     }
     let k_other = 3 + 2 + p.skew as usize + 2 * nh + 3;
     let sel = select(&fits, nmax, p, k_other);
-    let sf = fits.iter().find(|(n, _)| *n == sel).map(|(_, f)| f.clone()).unwrap_or_else(|| full.clone());
+    let sf = fits
+        .iter()
+        .find(|(n, _)| *n == sel)
+        .map(|(_, f)| f.clone())
+        .unwrap_or_else(|| full.clone());
     (Some(full.clone()), Some((sf, full, nmax)))
 }
 
@@ -403,7 +500,13 @@ fn fit_task(
 /// `d_outer_nm` (after the centre fit) are used. Returns one entry per ring, `None` where the window
 /// leaves the image or the fit failed (the ring then stays a circle). Rings are fitted in parallel within
 /// a sweep; the result does not depend on the thread count.
-pub fn refine(rings: &[FinalRing], img: &Grid, nm_per_px: f64, sigma: f64, p: &ShapeParams) -> Vec<Option<ShapeFit>> {
+pub fn refine(
+    rings: &[FinalRing],
+    img: &Grid,
+    nm_per_px: f64,
+    sigma: f64,
+    p: &ShapeParams,
+) -> Vec<Option<ShapeFit>> {
     let f = nm_per_px;
     let psf = p.psf_px.unwrap_or(0.0);
     let sig = sigma;
@@ -422,7 +525,10 @@ pub fn refine(rings: &[FinalRing], img: &Grid, nm_per_px: f64, sigma: f64, p: &S
         cur[i] = Some(height_init(cf, &pt));
     }
     let xy: Vec<(f64, f64)> = rings.iter().map(|g| (g.x_px, g.y_px)).collect();
-    let reach: Vec<f64> = cur.iter().map(|c| c.as_ref().map_or(0.0, |c| c.r0 + 3.0 * c.w_out())).collect();
+    let reach: Vec<f64> = cur
+        .iter()
+        .map(|c| c.as_ref().map_or(0.0, |c| c.r0 + 3.0 * c.w_out()))
+        .collect();
     let reach_max = reach.iter().cloned().fold(0.0, f64::max);
     let tree = PointIndex::new(xy.clone(), (2.0 * reach_max + 1.0).max(1.0));
     let nbrs: Vec<Vec<usize>> = (0..n)
@@ -432,7 +538,11 @@ pub fn refine(rings: &[FinalRing], img: &Grid, nm_per_px: f64, sigma: f64, p: &S
             }
             tree.ball(xy[i].0, xy[i].1, reach[i] + reach_max + 1.0)
                 .into_iter()
-                .filter(|&j| j != i && cur[j].is_some() && (xy[j].0 - xy[i].0).hypot(xy[j].1 - xy[i].1) < reach[i] + reach[j])
+                .filter(|&j| {
+                    j != i
+                        && cur[j].is_some()
+                        && (xy[j].0 - xy[i].0).hypot(xy[j].1 - xy[i].1) < reach[i] + reach[j]
+                })
                 .collect()
         })
         .collect();
@@ -445,7 +555,17 @@ pub fn refine(rings: &[FinalRing], img: &Grid, nm_per_px: f64, sigma: f64, p: &S
             .par_iter()
             .map(|&i| {
                 let nb: Vec<&Torus> = nbrs[i].iter().map(|&j| cur[j].as_ref().unwrap()).collect();
-                let out = fit_task(img, geom[i].unwrap(), cur[i].as_ref().unwrap(), &nb, inits[i].1, sig, psf, p, last);
+                let out = fit_task(
+                    img,
+                    geom[i].unwrap(),
+                    cur[i].as_ref().unwrap(),
+                    &nb,
+                    inits[i].1,
+                    sig,
+                    psf,
+                    p,
+                    last,
+                );
                 (i, out)
             })
             .collect();
@@ -458,7 +578,9 @@ pub fn refine(rings: &[FinalRing], img: &Grid, nm_per_px: f64, sigma: f64, p: &S
             }
         }
     }
-    fin.into_iter().map(|o| o.map(|(sel, full, nmax)| shape_fields(&sel, &full, nmax, f, p))).collect()
+    fin.into_iter()
+        .map(|o| o.map(|(sel, full, nmax)| shape_fields(&sel, &full, nmax, f, p)))
+        .collect()
 }
 
 /// Closed rim contour of a fit, `n` points (x_px, y_px) (`contour_xy`).

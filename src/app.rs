@@ -1902,7 +1902,10 @@ impl eframe::App for AfmViewerApp {
                 if ui.selectable_label(self.tab == Tab::View3D, "3D").clicked() {
                     self.tab = Tab::View3D;
                 }
-                if ui.selectable_label(self.tab == Tab::Rings, "Rings").clicked() {
+                if ui
+                    .selectable_label(self.tab == Tab::Rings, "Rings")
+                    .clicked()
+                {
                     self.tab = Tab::Rings;
                 }
             });
@@ -1916,7 +1919,8 @@ impl eframe::App for AfmViewerApp {
                 Tab::Rings => {
                     let current = self.selected.and_then(|i| self.files.get(i)).cloned();
                     let cal = self.active_calibration();
-                    self.rings.show(ui, ctx, current.as_deref(), cal, self.colormap);
+                    self.rings
+                        .show(ui, ctx, current.as_deref(), cal, self.colormap);
                 }
             }
         });

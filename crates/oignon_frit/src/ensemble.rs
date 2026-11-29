@@ -65,7 +65,11 @@ impl Default for PickParams {
 pub enum Progress {
     Stage(String),
     MethodStarted(Method),
-    MethodDone { method: Method, n: usize, seconds: f64 },
+    MethodDone {
+        method: Method,
+        n: usize,
+        seconds: f64,
+    },
 }
 
 /// Output of [`pick`]. Pixel coordinates refer to the (square-pixel) front-end image `zs`.
@@ -135,7 +139,13 @@ pub fn pick(
     if p.d_max_nm != base.d_max_nm {
         ps.d_max_nm = p.d_max_nm / k;
     }
-    let mut r = pick_unscaled(channels, (nm_per_px.0 / k, nm_per_px.1 / k), &ps, progress, cancel)?;
+    let mut r = pick_unscaled(
+        channels,
+        (nm_per_px.0 / k, nm_per_px.1 / k),
+        &ps,
+        progress,
+        cancel,
+    )?;
     rescale(&mut r, k);
     r.warnings.push(format!("lateral scale ×{k:.2} ({note})"));
     Ok(r)
@@ -186,7 +196,12 @@ fn pick_unscaled(
 ) -> Result<PickResult, String> {
     report(progress, Progress::Stage("front end".into()));
     let t0 = Instant::now();
-    let fp = FrontParams { d_min_nm: p.d_min_nm, d_max_nm: p.d_max_nm, smooth_nm: p.smooth_nm, ..FrontParams::default() };
+    let fp = FrontParams {
+        d_min_nm: p.d_min_nm,
+        d_max_nm: p.d_max_nm,
+        smooth_nm: p.smooth_nm,
+        ..FrontParams::default()
+    };
     let fe = front::prepare(channels, nm_per_px, &fp)?;
     let seconds_front = t0.elapsed().as_secs_f64();
     if cancel.load(Ordering::Relaxed) {
@@ -200,8 +215,11 @@ fn pick_unscaled(
         warnings.extend(r.warnings.iter().map(|w| format!("{m}: {w}")));
     }
     let groups = match_detections(&per_method, f, p.match_frac, p.max_radius_ratio);
-    let mut candidates: Vec<Candidate> =
-        groups.iter().enumerate().map(|(i, g)| merge(g, f, fe.zs.w, fe.zs.h, i)).collect();
+    let mut candidates: Vec<Candidate> = groups
+        .iter()
+        .enumerate()
+        .map(|(i, g)| merge(g, f, fe.zs.w, fe.zs.h, i))
+        .collect();
     candidates.par_iter_mut().for_each(|c| {
         let r = c.d_center_nm / 2.0 / f;
         let ro = c.d_outer_nm.map(|v| v / 2.0 / f);
@@ -231,37 +249,86 @@ fn pick_unscaled(
 
 /// One method on the front end, as rings.py `_run_one` runs it. `img` is the image for the methods that take
 /// one (the fused height, or the unaveraged Retrace for the dual input), `sigma_ratio` the σ correction.
-pub fn run_one(m: Method, fe: &Front, img: &Grid, sigma_ratio: f64, d_min_nm: f64, d_max_nm: f64) -> MethodResult {
+pub fn run_one(
+    m: Method,
+    fe: &Front,
+    img: &Grid,
+    sigma_ratio: f64,
+    d_min_nm: f64,
+    d_max_nm: f64,
+) -> MethodResult {
     let f = fe.nm_per_px;
     match m {
         Method::A => {
-            let mp = a::Params { d_min_nm, d_max_nm, ..a::Params::default() };
+            let mp = a::Params {
+                d_min_nm,
+                d_max_nm,
+                ..a::Params::default()
+            };
             let (zs, s) = a::preprocess(img, f, &mp);
             a::detect(&zs, s * sigma_ratio, f, &mp)
         }
         Method::C => {
-            let mp = c::Params { d_min_nm, d_max_nm, ..c::Params::default() };
+            let mp = c::Params {
+                d_min_nm,
+                d_max_nm,
+                ..c::Params::default()
+            };
             let (zs, s) = c::preprocess(img, f, &mp);
             c::detect(&zs, s * sigma_ratio, f, &mp)
         }
         Method::D => {
-            let mp = d::Params { d_min_nm, d_max_nm, ..d::Params::default() };
+            let mp = d::Params {
+                d_min_nm,
+                d_max_nm,
+                ..d::Params::default()
+            };
             let (zs, s) = d::preprocess(img, f, &mp);
             d::detect(&zs, s * sigma_ratio, f, &mp)
         }
         Method::E => {
-            let mp = e::Params { d_min_nm, d_max_nm, ..e::Params::default() };
+            let mp = e::Params {
+                d_min_nm,
+                d_max_nm,
+                ..e::Params::default()
+            };
             let (zs, s) = e::preprocess(img, f, &mp);
             e::detect(&zs, s * sigma_ratio, f, &mp)
         }
         Method::J => {
-            let mp = j::Params { d_min_nm, d_max_nm, ..j::Params::default() };
+            let mp = j::Params {
+                d_min_nm,
+                d_max_nm,
+                ..j::Params::default()
+            };
             let (zs, s) = j::preprocess(img, f, &mp);
             j::detect(&zs, s * sigma_ratio, f, &mp)
         }
-        Method::B => b::detect(img, f, &b::Params { d_min_nm, d_max_nm, ..b::Params::default() }),
-        Method::F => mf::detect_prepared(fe, &mf::Params { d_min_nm, d_max_nm, ..mf::Params::default() }),
-        Method::H => h::detect_prepared(fe, &h::Params { d_min_nm, d_max_nm, ..h::Params::default() }),
+        Method::B => b::detect(
+            img,
+            f,
+            &b::Params {
+                d_min_nm,
+                d_max_nm,
+                ..b::Params::default()
+            },
+        ),
+        Method::F => mf::detect_prepared(
+            fe,
+            &mf::Params {
+                d_min_nm,
+                d_max_nm,
+                ..mf::Params::default()
+            },
+        ),
+        Method::H => h::detect_prepared(
+            fe,
+            &h::Params {
+                d_min_nm,
+                d_max_nm,
+                ..h::Params::default()
+            },
+        ),
     }
 }
 
@@ -277,10 +344,19 @@ pub fn run_methods(
     progress: Option<&(dyn Fn(Progress) + Sync)>,
     cancel: &AtomicBool,
 ) -> Result<Vec<(Method, MethodResult, f64)>, String> {
-    let single = if fe.dirs.len() >= 2 { fe.aligned_dir(Dir::Retrace) } else { None };
+    let single = if fe.dirs.len() >= 2 {
+        fe.aligned_dir(Dir::Retrace)
+    } else {
+        None
+    };
     let mut jobs: Vec<(Method, bool)> = p.methods.iter().map(|&m| (m, false)).collect();
     if single.is_some() {
-        jobs.extend(p.methods.iter().filter(|m| p.dual_input.contains(m) && takes_image(**m)).map(|&m| (m, true)));
+        jobs.extend(
+            p.methods
+                .iter()
+                .filter(|m| p.dual_input.contains(m) && takes_image(**m))
+                .map(|&m| (m, true)),
+        );
     }
     // slow methods first
     let cost = |m: Method| match m {
@@ -315,12 +391,27 @@ pub fn run_methods(
     }
     let mut out = vec![];
     for &m in &p.methods {
-        let (mut r, mut secs) = results.iter().find(|x| x.0 == (m, false)).and_then(|x| x.1.clone()).unwrap();
-        if let Some((r2, s2)) = results.iter().find(|x| x.0 == (m, true)).and_then(|x| x.1.clone()) {
+        let (mut r, mut secs) = results
+            .iter()
+            .find(|x| x.0 == (m, false))
+            .and_then(|x| x.1.clone())
+            .unwrap();
+        if let Some((r2, s2)) = results
+            .iter()
+            .find(|x| x.0 == (m, true))
+            .and_then(|x| x.1.clone())
+        {
             r = union(r, &r2, fe.nm_per_px);
             secs += s2;
         }
-        report(progress, Progress::MethodDone { method: m, n: r.rings.len(), seconds: secs });
+        report(
+            progress,
+            Progress::MethodDone {
+                method: m,
+                n: r.rings.len(),
+                seconds: secs,
+            },
+        );
         out.push((m, r, secs));
     }
     Ok(out)
@@ -331,12 +422,19 @@ fn union(mut fused: MethodResult, single: &MethodResult, f: f64) -> MethodResult
     let mut extra = vec![];
     for g in &single.rings {
         let rg = g.r_px(f);
-        if fused.rings.iter().all(|k| (g.x_px - k.x_px).hypot(g.y_px - k.y_px) >= 0.5 * rg.max(k.r_px(f))) {
+        if fused
+            .rings
+            .iter()
+            .all(|k| (g.x_px - k.x_px).hypot(g.y_px - k.y_px) >= 0.5 * rg.max(k.r_px(f)))
+        {
             extra.push(g.clone());
         }
     }
     if !extra.is_empty() {
-        fused.warnings.push(format!("added {} ring(s) found on the Retrace alone (dual input)", extra.len()));
+        fused.warnings.push(format!(
+            "added {} ring(s) found on the Retrace alone (dual input)",
+            extra.len()
+        ));
     }
     fused.rings.extend(extra);
     fused
@@ -375,10 +473,16 @@ pub fn match_detections(
             pairs.push((dist, i, jx));
         }
     }
-    pairs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    pairs.sort_by(|a, b| {
+        a.0.partial_cmp(&b.0)
+            .unwrap()
+            .then(a.1.cmp(&b.1))
+            .then(a.2.cmp(&b.2))
+    });
     let mut parent: Vec<usize> = (0..n).collect();
     // members: root → list of (method, item) in insertion order; None once merged away
-    let mut members: Vec<Option<Vec<(Method, usize)>>> = (0..n).map(|i| Some(vec![(items[i].0, i)])).collect();
+    let mut members: Vec<Option<Vec<(Method, usize)>>> =
+        (0..n).map(|i| Some(vec![(items[i].0, i)])).collect();
     fn find(p: &mut [usize], mut i: usize) -> usize {
         while p[i] != i {
             p[i] = p[p[i]];
@@ -398,7 +502,10 @@ pub fn match_detections(
         }
         let centre = |v: &Vec<(Method, usize)>| {
             let k = v.len() as f64;
-            (v.iter().map(|t| xy[t.1].0).sum::<f64>() / k, v.iter().map(|t| xy[t.1].1).sum::<f64>() / k)
+            (
+                v.iter().map(|t| xy[t.1].0).sum::<f64>() / k,
+                v.iter().map(|t| xy[t.1].1).sum::<f64>() / k,
+            )
         };
         let (ca, cb) = (centre(ma), centre(mb));
         let rra = median(&ma.iter().map(|t| r[t.1]).collect::<Vec<_>>());
@@ -410,7 +517,11 @@ pub fn match_detections(
         let mb = members[rb].take().unwrap();
         members[ra].as_mut().unwrap().extend(mb);
     }
-    members.into_iter().flatten().map(|v| v.into_iter().map(|(_, i)| items[i].clone()).collect()).collect()
+    members
+        .into_iter()
+        .flatten()
+        .map(|v| v.into_iter().map(|(_, i)| items[i].clone()).collect())
+        .collect()
 }
 
 fn median_opt(v: impl Iterator<Item = Option<f64>>) -> Option<f64> {
@@ -492,10 +603,20 @@ pub fn rim_width_px(r: f64, r_out: Option<f64>) -> f64 {
 }
 
 /// (grad_ncc, contrast on Trace, contrast on Retrace); the contrasts only when both directions exist.
-pub fn channel_evidence(fe: &Front, x: f64, y: f64, r: f64, r_out: Option<f64>) -> (f64, Option<f64>, Option<f64>) {
+pub fn channel_evidence(
+    fe: &Front,
+    x: f64,
+    y: f64,
+    r: f64,
+    r_out: Option<f64>,
+) -> (f64, Option<f64>, Option<f64>) {
     let g = grad_ncc(&fe.gx, x, y, r, rim_width_px(r, r_out));
     match (fe.per_dir(Dir::Trace), fe.per_dir(Dir::Retrace)) {
-        (Some(t), Some(rt)) => (g, Some(ring_contrast(t, x, y, r)), Some(ring_contrast(rt, x, y, r))),
+        (Some(t), Some(rt)) => (
+            g,
+            Some(ring_contrast(t, x, y, r)),
+            Some(ring_contrast(rt, x, y, r)),
+        ),
         _ => (g, None, None),
     }
 }
@@ -536,7 +657,11 @@ pub fn feature_names() -> Vec<String> {
 pub fn rescore_feature_names(methods: &[Method]) -> Vec<String> {
     let mut v = feature_names();
     v.extend(methods.iter().map(|m| format!("vote_{m}")));
-    v.extend(["support", "anchored", "grad_ncc", "d_spread_rel", "d_rel"].iter().map(|s| s.to_string()));
+    v.extend(
+        ["support", "anchored", "grad_ncc", "d_spread_rel", "d_rel"]
+            .iter()
+            .map(|s| s.to_string()),
+    );
     v
 }
 
@@ -560,7 +685,9 @@ fn ring_feature_row(
     fe: &Front,
 ) -> Vec<f64> {
     // u = round(arange(0, 2.21, 0.1), 2)
-    let u: Vec<f64> = (0..23).map(|i| (i as f64 * 0.1 * 100.0).round() / 100.0).collect();
+    let u: Vec<f64> = (0..23)
+        .map(|i| (i as f64 * 0.1 * 100.0).round() / 100.0)
+        .collect();
     let nu = u.len();
     let th = crate::stats::linspace(0.0, std::f64::consts::TAU, n_rays, false);
     let mut v = vec![0.0; n_rays * nu];
@@ -570,7 +697,9 @@ fn ring_feature_row(
             v[i * nu + k] = linear_at(zs, cx + rr * uk * c, cy + rr * uk * s, Mode::Nearest);
         }
     }
-    let prof: Vec<f64> = (0..nu).map(|k| (0..n_rays).map(|i| v[i * nu + k]).sum::<f64>() / n_rays as f64).collect();
+    let prof: Vec<f64> = (0..nu)
+        .map(|k| (0..n_rays).map(|i| v[i * nu + k]).sum::<f64>() / n_rays as f64)
+        .collect();
     let iu = |x: f64| u.iter().position(|&a| (a - x).abs() < 1e-9).unwrap();
     let c0 = prof[..=iu(0.2)].iter().sum::<f64>() / (iu(0.2) + 1) as f64;
     let w_idx: Vec<usize> = (0..nu).filter(|&k| u[k] >= 0.7 && u[k] <= 1.3).collect();
@@ -613,11 +742,18 @@ fn ring_feature_row(
         })
         .collect();
     let rim_pos_sd = crate::stats::std(&pos_a);
-    let at_win = kk.iter().filter(|&&q| q == 0 || q == w_idx.len() - 1).count() as f64 / n_rays as f64;
+    let at_win = kk
+        .iter()
+        .filter(|&&q| q == 0 || q == w_idx.len() - 1)
+        .count() as f64
+        / n_rays as f64;
     let in_idx: Vec<usize> = (0..nu).filter(|&k| u[k] >= 0.2 && u[k] <= 0.6).collect();
     let inner_bump = (0..n_rays)
         .filter(|&i| {
-            let m = in_idx.iter().map(|&k| v[i * nu + k]).fold(f64::NEG_INFINITY, f64::max);
+            let m = in_idx
+                .iter()
+                .map(|&k| v[i * nu + k])
+                .fold(f64::NEG_INFINITY, f64::max);
             m > c0 + 0.6 * rel[i].max(0.0)
         })
         .count() as f64
@@ -655,7 +791,12 @@ fn ring_feature_row(
 }
 
 /// Features of every candidate (`rescore_features`): [`feature_names`] + votes + extras.
-pub fn rescore_features(cands: &[Candidate], fe: &Front, methods: &[Method], n_rays: usize) -> Vec<Vec<f64>> {
+pub fn rescore_features(
+    cands: &[Candidate],
+    fe: &Front,
+    methods: &[Method],
+    n_rays: usize,
+) -> Vec<Vec<f64>> {
     if cands.is_empty() {
         return vec![];
     }
@@ -666,15 +807,24 @@ pub fn rescore_features(cands: &[Candidate], fe: &Front, methods: &[Method], n_r
     let surround = gaussian_filter(zs, 4.0 * r_ref, Mode::Nearest);
     let mut sorted = zs.data.clone();
     sorted.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
-    let p2_98 = (crate::stats::percentile_sorted(&sorted, 2.0), crate::stats::percentile_sorted(&sorted, 98.0));
+    let p2_98 = (
+        crate::stats::percentile_sorted(&sorted, 2.0),
+        crate::stats::percentile_sorted(&sorted, 98.0),
+    );
     let _ = percentile; // (same convention as numpy)
     cands
         .par_iter()
         .zip(rs.par_iter())
         .map(|(g, &rr)| {
             let ro = g.d_outer_nm.unwrap_or(1.5 * g.d_center_nm) / 2.0 / f;
-            let mut row = ring_feature_row(zs, sigma, g.x_px, g.y_px, rr, ro, n_rays, r_ref, &surround, p2_98, fe);
-            row.extend(methods.iter().map(|m| if g.methods.contains(m) { 1.0 } else { 0.0 }));
+            let mut row = ring_feature_row(
+                zs, sigma, g.x_px, g.y_px, rr, ro, n_rays, r_ref, &surround, p2_98, fe,
+            );
+            row.extend(
+                methods
+                    .iter()
+                    .map(|m| if g.methods.contains(m) { 1.0 } else { 0.0 }),
+            );
             row.extend([
                 g.support,
                 if g.anchored { 1.0 } else { 0.0 },

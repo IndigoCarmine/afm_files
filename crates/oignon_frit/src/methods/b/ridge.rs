@@ -48,7 +48,10 @@ fn ridge_single(img: &Grid, s: f64, alpha: f64) -> Grid {
 
 /// `ridge_map(img, sigmas_px, alpha)`: the maximum over the scales.
 pub fn ridge_map(img: &Grid, sigmas: &[f64], alpha: f64) -> Grid {
-    let maps: Vec<Grid> = sigmas.par_iter().map(|&s| ridge_single(img, s, alpha)).collect();
+    let maps: Vec<Grid> = sigmas
+        .par_iter()
+        .map(|&s| ridge_single(img, s, alpha))
+        .collect();
     let mut out = Grid::new(img.w, img.h);
     for m in &maps {
         for (o, &v) in out.data.iter_mut().zip(&m.data) {
@@ -73,8 +76,17 @@ fn key3(v: f64) -> i64 {
 /// (160 × 160 from `default_rng(12345)`, reproduced by [`super::nprand`], smoothed as the image, 16 px border
 /// dropped). Cached per (scales, α, smoothing).
 pub fn ridge_noise_scale(sigmas: &[f64], alpha: f64, smooth_px: f64) -> f64 {
-    let key = (sigmas.iter().map(|&s| key3(s)).collect::<Vec<_>>(), key3(alpha), key3(smooth_px));
-    if let Some(v) = NOISE_CACHE.lock().unwrap().as_ref().and_then(|m| m.get(&key).copied()) {
+    let key = (
+        sigmas.iter().map(|&s| key3(s)).collect::<Vec<_>>(),
+        key3(alpha),
+        key3(smooth_px),
+    );
+    if let Some(v) = NOISE_CACHE
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|m| m.get(&key).copied())
+    {
         return v;
     }
     let mut n = Grid::from_vec(160, 160, super::nprand::standard_normal(12345, 160 * 160));
@@ -82,8 +94,15 @@ pub fn ridge_noise_scale(sigmas: &[f64], alpha: f64, smooth_px: f64) -> f64 {
         n = gaussian_filter(&n, smooth_px, Mode::Reflect);
     }
     let r = ridge_map(&n, sigmas, alpha);
-    let inner: Vec<f64> = (16..144).flat_map(|y| (16..144).map(move |x| (x, y))).map(|(x, y)| r.get(x, y)).collect();
+    let inner: Vec<f64> = (16..144)
+        .flat_map(|y| (16..144).map(move |x| (x, y)))
+        .map(|(x, y)| r.get(x, y))
+        .collect();
     let v = percentile(&inner, 95.0);
-    NOISE_CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, v);
+    NOISE_CACHE
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(key, v);
     v
 }

@@ -53,7 +53,11 @@ pub fn row_flatten_masked(z: &Grid, iterations: usize, k: f64) -> Grid {
                     py.push(v);
                 }
             }
-            let (a, b) = if px.len() < min_n { polyfit1(&xs, &row) } else { polyfit1(&px, &py) };
+            let (a, b) = if px.len() < min_n {
+                polyfit1(&xs, &row)
+            } else {
+                polyfit1(&px, &py)
+            };
             for (x, v) in z.row_mut(i).iter_mut().enumerate() {
                 *v -= a * x as f64 + b;
             }
@@ -97,9 +101,13 @@ pub fn immerkaer(z: &Grid) -> Vec<f64> {
     let mut out = Vec::with_capacity(z.w.saturating_sub(2) * z.h.saturating_sub(2));
     for y in 1..z.h.saturating_sub(1) {
         for x in 1..z.w.saturating_sub(1) {
-            let g = |dx: isize, dy: isize| z.get((x as isize + dx) as usize, (y as isize + dy) as usize);
+            let g = |dx: isize, dy: isize| {
+                z.get((x as isize + dx) as usize, (y as isize + dy) as usize)
+            };
             out.push(
-                g(-1, -1) - 2.0 * g(0, -1) + g(1, -1) - 2.0 * g(-1, 0) + 4.0 * g(0, 0) - 2.0 * g(1, 0) + g(-1, 1)
+                g(-1, -1) - 2.0 * g(0, -1) + g(1, -1) - 2.0 * g(-1, 0) + 4.0 * g(0, 0)
+                    - 2.0 * g(1, 0)
+                    + g(-1, 1)
                     - 2.0 * g(0, 1)
                     + g(1, 1),
             );
@@ -118,7 +126,13 @@ pub enum SigmaKind {
 }
 
 /// `preprocess(z, nm_per_px, params)` → (smoothed image, σ).
-pub fn preprocess(z: &Grid, nm_per_px: f64, smooth_nm: f64, flatten_rows: bool, kind: SigmaKind) -> (Grid, f64) {
+pub fn preprocess(
+    z: &Grid,
+    nm_per_px: f64,
+    smooth_nm: f64,
+    flatten_rows: bool,
+    kind: SigmaKind,
+) -> (Grid, f64) {
     let mut z = fill_nonfinite(z);
     if flatten_rows {
         z = row_flatten_masked(&z, 3, 2.5);

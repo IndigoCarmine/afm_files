@@ -69,7 +69,11 @@ pub fn blind_tip(z: &Grid, sigma: f64, half_px: usize) -> Grid {
                 for b in 0..n {
                     let du = d[k * m * m + (a + h) * m + (b + h)];
                     let v = pf[a * n + b];
-                    base[k * n * n + a * n + b] = if du + v >= thr32 { v } else { f32::NEG_INFINITY };
+                    base[k * n * n + a * n + b] = if du + v >= thr32 {
+                        v
+                    } else {
+                        f32::NEG_INFINITY
+                    };
                 }
             }
         }
@@ -108,7 +112,10 @@ pub fn blind_tip(z: &Grid, sigma: f64, half_px: usize) -> Grid {
             }
         }
         new[h * n + h] = 0.0;
-        let close = new.iter().zip(&p).all(|(a, b)| (a - b).abs() <= 1e-6 + 1e-5 * b.abs());
+        let close = new
+            .iter()
+            .zip(&p)
+            .all(|(a, b)| (a - b).abs() <= 1e-6 + 1e-5 * b.abs());
         p = new;
         if close {
             break;
@@ -121,7 +128,8 @@ pub fn blind_tip(z: &Grid, sigma: f64, half_px: usize) -> Grid {
 /// points of depth in (2σ, `depth_nm`].
 pub fn tip_radius(t: &Grid, nm_per_px: f64, sigma: f64, depth_nm: f64) -> Option<f64> {
     let h = (t.h / 2) as isize;
-    let rho = |x: usize, y: usize| ((x as isize - h) as f64).hypot((y as isize - h) as f64) * nm_per_px;
+    let rho =
+        |x: usize, y: usize| ((x as isize - h) as f64).hypot((y as isize - h) as f64) * nm_per_px;
     let mut ring1 = vec![];
     for y in 0..t.h {
         for x in 0..t.w {
@@ -236,7 +244,9 @@ pub fn ring_edges(img: &Grid, cx: f64, cy: f64, r: f64) -> (Option<f64>, Option<
             }
         }
         let lim = rs[jc] + r.max(2.0) + 2.0;
-        let far: Vec<usize> = (0..rs.len()).filter(|&j| rs[j] > rs[jc] && rs[j] <= lim).collect();
+        let far: Vec<usize> = (0..rs.len())
+            .filter(|&j| rs[j] > rs[jc] && rs[j] <= lim)
+            .collect();
         let Some(&last) = far.last() else { continue };
         let b = far.iter().map(|&j| prof[j]).fold(f64::INFINITY, f64::min);
         if prof[jc] - b <= 0.0 {
@@ -250,11 +260,23 @@ pub fn ring_edges(img: &Grid, cx: f64, cy: f64, r: f64) -> (Option<f64>, Option<
     }
     let mut rc = None;
     if crest_r.len() >= 8 {
-        let px: Vec<f64> = crest_r.iter().zip(&crest_t).map(|(r, t)| cx + r * t.cos()).collect();
-        let py: Vec<f64> = crest_r.iter().zip(&crest_t).map(|(r, t)| cy + r * t.sin()).collect();
+        let px: Vec<f64> = crest_r
+            .iter()
+            .zip(&crest_t)
+            .map(|(r, t)| cx + r * t.cos())
+            .collect();
+        let py: Vec<f64> = crest_r
+            .iter()
+            .zip(&crest_t)
+            .map(|(r, t)| cy + r * t.sin())
+            .collect();
         rc = Some(robust_circle(&px, &py).2);
     }
-    let ro = if outer.len() as f64 >= n_rays as f64 / 2.0 { Some(median(&outer)) } else { None };
+    let ro = if outer.len() as f64 >= n_rays as f64 / 2.0 {
+        Some(median(&outer))
+    } else {
+        None
+    };
     (rc, ro)
 }
 
@@ -292,7 +314,10 @@ pub fn deconvolve_rings(
     tip_half_nm: f64,
     tip_fit_nm: f64,
 ) -> Deconv {
-    let mut out = Deconv { per_ring: vec![(None, None); rings.len()], ..Default::default() };
+    let mut out = Deconv {
+        per_ring: vec![(None, None); rings.len()],
+        ..Default::default()
+    };
     if rings.is_empty() {
         return out;
     }
@@ -303,7 +328,8 @@ pub fn deconvolve_rings(
     out.tip = Some(t);
     out.tip_radius_nm = r;
     let Some(r) = r else {
-        out.warnings.push("探針の曲率半径を推定できない(鋭い特徴が無い)".to_string());
+        out.warnings
+            .push("探針の曲率半径を推定できない(鋭い特徴が無い)".to_string());
         return out;
     };
     let hs: Vec<f64> = rings.iter().map(|g| g.rim_height_nm).collect();
@@ -326,12 +352,17 @@ pub fn deconvolve_rings(
             (dc, dout)
         })
         .collect();
-    let dc: Vec<f64> =
-        rings.iter().zip(&out.per_ring).filter_map(|(g, (c, _))| c.map(|c| c - g.d_center_nm)).collect();
+    let dc: Vec<f64> = rings
+        .iter()
+        .zip(&out.per_ring)
+        .filter_map(|(g, (c, _))| c.map(|c| c - g.d_center_nm))
+        .collect();
     if !dc.is_empty() {
         let m = median(&dc);
         if m.abs() > (0.25 * f).max(0.3) {
-            out.warnings.push(format!("探針の浸食で中心線の直径が {m:+.2} nm 動いた: d_outer_deconv は当てにならない"));
+            out.warnings.push(format!(
+                "探針の浸食で中心線の直径が {m:+.2} nm 動いた: d_outer_deconv は当てにならない"
+            ));
         }
     }
     out.z_deconv = Some(zr);

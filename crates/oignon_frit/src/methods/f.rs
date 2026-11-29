@@ -269,7 +269,10 @@ pub fn local_surface(zs: &Grid, nm_per_px: f64, p: &Params) -> (Grid, Grid) {
 
 /// Gaussian derivatives `(∂/∂x, ∂/∂y)` with σ = `s` (mode nearest), as f.py takes them.
 fn gradients(img: &Grid, s: f64) -> (Grid, Grid) {
-    (gaussian_filter_order(img, s, 0, 1, Mode::Nearest), gaussian_filter_order(img, s, 1, 0, Mode::Nearest))
+    (
+        gaussian_filter_order(img, s, 0, 1, Mode::Nearest),
+        gaussian_filter_order(img, s, 1, 0, Mode::Nearest),
+    )
 }
 
 /// f.py `frst_dark(img, radii, alpha, grad_sigma, min_mag)`: the dark-centre-only fast radial symmetry transform.
@@ -314,7 +317,14 @@ pub fn frst_dark_grad(gx: &Grid, gy: &Grid, radii: &[usize], alpha: f64, min_mag
             }
         }
         let k = if n <= 1 { 9.9 } else { 8.0 };
-        let f = Grid::from_vec(cols, rows, mm.iter().zip(&o).map(|(&m, &c)| (m / k) * pow(c.min(k) / k)).collect());
+        let f = Grid::from_vec(
+            cols,
+            rows,
+            mm.iter()
+                .zip(&o)
+                .map(|(&m, &c)| (m / k) * pow(c.min(k) / k))
+                .collect(),
+        );
         let g = gaussian_filter(&f, 0.25 * nf, Mode::Constant);
         for (a, b) in out.data.iter_mut().zip(&g.data) {
             *a += b;
@@ -327,7 +337,11 @@ pub fn frst_dark_grad(gx: &Grid, gy: &Grid, radii: &[usize], alpha: f64, min_mag
 /// f.py `_deriv_kernel_energy(s_px, order)`: Σ k² of the 2-D Gaussian derivative kernel.
 fn deriv_kernel_energy(s_px: f64, order_y: usize, order_x: usize) -> f64 {
     let n = 2 * (4.0 * s_px.max(0.5)).ceil() as usize + 3;
-    delta_response(n, s_px, order_y, order_x).data.iter().map(|v| v * v).sum()
+    delta_response(n, s_px, order_y, order_x)
+        .data
+        .iter()
+        .map(|v| v * v)
+        .sum()
 }
 
 /// f.py `_symmetry(gx, gy, cx, cy, r)`: fraction of 12 sectors where the mean radial gradient component on the
@@ -335,7 +349,10 @@ fn deriv_kernel_energy(s_px: f64, order_y: usize, order_x: usize) -> f64 {
 fn symmetry(gx: &Grid, gy: &Grid, cx: f64, cy: f64, r: f64) -> f64 {
     let n_sec = 12;
     let th = linspace(0.0, std::f64::consts::TAU, 6 * n_sec, false);
-    let rr: Vec<f64> = [0.35, 0.5, 0.65, 0.85].iter().map(|f| f * r.max(1.0)).collect();
+    let rr: Vec<f64> = [0.35, 0.5, 0.65, 0.85]
+        .iter()
+        .map(|f| f * r.max(1.0))
+        .collect();
     let mut gr = vec![0.0; th.len()];
     for &q in &rr {
         for (t, g) in th.iter().zip(gr.iter_mut()) {
@@ -347,7 +364,10 @@ fn symmetry(gx: &Grid, gy: &Grid, cx: f64, cy: f64, r: f64) -> f64 {
         }
     }
     let gr: Vec<f64> = gr.iter().map(|v| v / rr.len() as f64).collect();
-    let pos = gr.chunks(6).filter(|ch| ch.iter().sum::<f64>() / ch.len() as f64 > 0.0).count();
+    let pos = gr
+        .chunks(6)
+        .filter(|ch| ch.iter().sum::<f64>() / ch.len() as f64 > 0.0)
+        .count();
     pos as f64 / n_sec as f64
 }
 
@@ -357,7 +377,9 @@ fn measure_at(basin: &Basin, cx: f64, cy: f64, r: f64) -> Option<(f64, Option<f6
     let s = basin.sample(cx, cy, Some(r), true);
     let rs = &s.rays.rs;
     let tol = (0.3 * r).max(1.0);
-    let ok: Vec<usize> = (0..basin.th.len()).filter(|&i| s.rad[i].is_finite() && (s.rad[i] - r).abs() <= tol).collect();
+    let ok: Vec<usize> = (0..basin.th.len())
+        .filter(|&i| s.rad[i].is_finite() && (s.rad[i] - r).abs() <= tol)
+        .collect();
     if ok.len() < 6.max(basin.th.len() / 3) {
         return None;
     }
@@ -369,7 +391,9 @@ fn measure_at(basin: &Basin, cx: f64, cy: f64, r: f64) -> Option<(f64, Option<f6
         let row = s.rays.row(i);
         let jp = argmin_abs(rs, s.rad[i]);
         let lim = s.rad[i] + r.max(2.0) + 2.0;
-        let far: Vec<usize> = (0..rs.len()).filter(|&j| rs[j] > s.rad[i] && rs[j] <= lim).collect();
+        let far: Vec<usize> = (0..rs.len())
+            .filter(|&j| rs[j] > s.rad[i] && rs[j] <= lim)
+            .collect();
         if let Some(&last) = far.last() {
             let b = far.iter().map(|&j| row[j]).fold(f64::INFINITY, f64::min);
             if let Some(ro) = crossing(row, rs, jp, last, 0.5 * (s.hgt[i] + b)) {
@@ -377,7 +401,11 @@ fn measure_at(basin: &Basin, cx: f64, cy: f64, r: f64) -> Option<(f64, Option<f6
             }
         }
     }
-    let r_out = if out.len() as f64 >= 0.5 * ok.len() as f64 { Some(median(&out)) } else { None };
+    let r_out = if out.len() as f64 >= 0.5 * ok.len() as f64 {
+        Some(median(&out))
+    } else {
+        None
+    };
     Some((rc, r_out))
 }
 
@@ -423,7 +451,12 @@ fn candidates(b: &Grid, fr: &Grid, sigma: f64, p: &Params, r_min: f64) -> Vec<Ca
         let loc_b = bv == mb.data[i] && bv >= p.cand_tophat_sigma * sigma;
         let loc_f = fv == mf.data[i] && fv > thr_f && bv >= 0.5 * p.cand_tophat_sigma * sigma;
         if loc_b || loc_f {
-            pts.push(Cand { x: (i % b.w) as f64, y: (i / b.w) as f64, b: bv, fr: fv });
+            pts.push(Cand {
+                x: (i % b.w) as f64,
+                y: (i / b.w) as f64,
+                b: bv,
+                fr: fv,
+            });
         }
     }
     if pts.is_empty() {
@@ -431,7 +464,11 @@ fn candidates(b: &Grid, fr: &Grid, sigma: f64, p: &Params, r_min: f64) -> Vec<Ca
     }
     let f99 = percentile(&fr.data, 99.0).max(1e-12);
     let key = |c: &Cand| -(c.b / sigma) * (0.25 + (c.fr / f99).min(2.0));
-    pts.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal));
+    pts.sort_by(|a, b| {
+        key(a)
+            .partial_cmp(&key(b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let idx = PointIndex::new(pts.iter().map(|c| (c.x, c.y)).collect(), rad);
     let mut taken = vec![false; pts.len()];
     let mut out = vec![];
@@ -459,12 +496,22 @@ struct Eval {
 
 /// f.py `_detect_f(zs, sigma, nm_per_px, params, warnings, check)` on a preprocessed image (no tip
 /// deconvolution).
-pub fn detect_f(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option<Check>) -> FResult {
+pub fn detect_f(
+    zs: &Grid,
+    sigma: f64,
+    nm_per_px: f64,
+    p: &Params,
+    check: Option<Check>,
+) -> FResult {
     let sigma = sigma.max(1e-6);
     let r_min = (p.d_min_nm / 2.0 / nm_per_px).max(1.0);
     let r_max = (p.d_max_nm / 2.0 / nm_per_px).max(r_min);
     let (surf, b) = local_surface(zs, nm_per_px, p);
-    let z = if p.measure_on_surface { zs.sub(&surf) } else { zs.clone() };
+    let z = if p.measure_on_surface {
+        zs.sub(&surf)
+    } else {
+        zs.clone()
+    };
     let (gx, gy) = gradients(&z, 0.7);
     let g_noise = sigma * deriv_kernel_energy(0.7, 0, 1).sqrt();
     let radii: Vec<usize> = (2..=((0.7 * r_max).ceil().max(6.0) as usize)).collect();
@@ -474,8 +521,10 @@ pub fn detect_f(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option
     let (rows, cols) = (zs.h, zs.w);
 
     let mut rejected: Vec<RejectedRing> = vec![];
-    let enc: Vec<f64> =
-        cands.par_iter().map(|c| enclosure(&z, c.x, c.y, 1.3 * r_max + 1.0, 0.5 * p.k_sigma * sigma)).collect();
+    let enc: Vec<f64> = cands
+        .par_iter()
+        .map(|c| enclosure(&z, c.x, c.y, 1.3 * r_max + 1.0, 0.5 * p.k_sigma * sigma))
+        .collect();
     let mut keep: Vec<Cand> = vec![];
     for (c, &e0) in cands.iter().zip(&enc) {
         if e0 < p.min_enclosure {
@@ -497,7 +546,10 @@ pub fn detect_f(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option
             v >= p.cand_tophat_sigma * sigma && v >= 0.4 * mx.get(x, y)
         });
         let (comp, ncomp) = label(&core, true);
-        let ids: Vec<u32> = keep.iter().map(|c| comp.get(c.x as usize, c.y as usize)).collect();
+        let ids: Vec<u32> = keep
+            .iter()
+            .map(|c| comp.get(c.x as usize, c.y as usize))
+            .collect();
         let mut used = vec![false; ncomp + 1];
         for &i in &ids {
             used[i as usize] = true;
@@ -517,62 +569,94 @@ pub fn detect_f(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option
         }
         watershed(&z, &markers)
     } else {
-        Labels { w: cols, h: rows, data: vec![1; cols * rows] }
+        Labels {
+            w: cols,
+            h: rows,
+            data: vec![1; cols * rows],
+        }
     };
     let coef = Spline::from_filtered(&z, Mode::Nearest);
     let (raw_coef, zm_coef) = if p.measure_on_surface {
         let r_m = (p.measure_surface_nm / nm_per_px).max(2.0);
         let zm = zs.sub(&grey_opening_disk(zs, r_m, Mode::Nearest));
         let cm = Spline::from_filtered(&zm, Mode::Nearest);
-        (Some(Spline::from_filtered(zs, Mode::Nearest)), Some((zm, cm)))
+        (
+            Some(Spline::from_filtered(zs, Mode::Nearest)),
+            Some((zm, cm)),
+        )
     } else {
         (None, None)
     };
     let cp = p.core();
-    let strong_cp = c::Params { max_resid_frac: p.strong_resid_frac, ..cp.clone() };
-    let fit_opt = BasinOptions { min_top: 0.6 * p.k_sigma * sigma, near_top: true, shoulders: p.shoulders };
+    let strong_cp = c::Params {
+        max_resid_frac: p.strong_resid_frac,
+        ..cp.clone()
+    };
+    let fit_opt = BasinOptions {
+        min_top: 0.6 * p.k_sigma * sigma,
+        near_top: true,
+        shoulders: p.shoulders,
+    };
 
     // one candidate on image `img` (bilinear) / `img_coef` (cubic): (Ring, fit) or the reason
-    let evaluate =
-        |img: &Grid, img_coef: &Spline, x0: f64, y0: f64, own: u32| -> (Option<Ring>, Option<BasinFit>, String) {
-            let basin = Basin::new(img, img_coef, &labels, own, sigma, r_min, r_max, p.n_rays, p.rim_rel_frac, fit_opt);
-            let fit = match basin.refine(x0, y0) {
-                Ok(f) => f,
-                Err(why) => return (None, None, why.to_string()),
-            };
-            let sym = symmetry(&gx, &gy, fit.cx, fit.cy, fit.r);
-            let mut base = ring_from_fit(&fit, nm_per_px, sigma, cols, rows);
-            base.score *= 0.5 + 0.5 * sym;
-            let mut ring = Ring {
-                base,
-                symmetry: Some(sym),
-                tophat_nm: Some(linear_at(&b, fit.cx, fit.cy, Mode::Nearest)),
-                frst: Some(linear_at(&fr, fit.cx, fit.cy, Mode::Nearest) / f99),
-                ..Default::default()
-            };
-            let mut why = reject_reason(&ring.base, &fit, &cp, r_min, r_max, sigma);
-            let strong = ring.base.contrast_nm >= p.strong_k_sigma * sigma && sym >= 0.9;
-            if !why.is_empty()
-                && strong
-                && !ring.base.at_edge
-                && ring.base.completeness >= p.strong_min_completeness
-                && fit.tri <= p.max_tri
-            {
-                // strong hole (deep, outward gradient all round): relax the rim-height and residual rules
-                let relaxed_fit = BasinFit { rim_cv: 0.0, ..fit.clone() };
-                why = reject_reason(&ring.base, &relaxed_fit, &strong_cp, r_min, r_max, sigma);
-                ring.relaxed = why.is_empty();
-            }
-            if why.is_empty() && sym < p.min_symmetry {
-                why = format!("中心が暗い放射対称でない (外向きの勾配 {sym:.2})");
-            }
-            if why.is_empty() {
-                if let Some(ch) = check {
-                    why = ch(&mut ring.base, &fit);
-                }
-            }
-            (Some(ring), Some(fit), why)
+    let evaluate = |img: &Grid,
+                    img_coef: &Spline,
+                    x0: f64,
+                    y0: f64,
+                    own: u32|
+     -> (Option<Ring>, Option<BasinFit>, String) {
+        let basin = Basin::new(
+            img,
+            img_coef,
+            &labels,
+            own,
+            sigma,
+            r_min,
+            r_max,
+            p.n_rays,
+            p.rim_rel_frac,
+            fit_opt,
+        );
+        let fit = match basin.refine(x0, y0) {
+            Ok(f) => f,
+            Err(why) => return (None, None, why.to_string()),
         };
+        let sym = symmetry(&gx, &gy, fit.cx, fit.cy, fit.r);
+        let mut base = ring_from_fit(&fit, nm_per_px, sigma, cols, rows);
+        base.score *= 0.5 + 0.5 * sym;
+        let mut ring = Ring {
+            base,
+            symmetry: Some(sym),
+            tophat_nm: Some(linear_at(&b, fit.cx, fit.cy, Mode::Nearest)),
+            frst: Some(linear_at(&fr, fit.cx, fit.cy, Mode::Nearest) / f99),
+            ..Default::default()
+        };
+        let mut why = reject_reason(&ring.base, &fit, &cp, r_min, r_max, sigma);
+        let strong = ring.base.contrast_nm >= p.strong_k_sigma * sigma && sym >= 0.9;
+        if !why.is_empty()
+            && strong
+            && !ring.base.at_edge
+            && ring.base.completeness >= p.strong_min_completeness
+            && fit.tri <= p.max_tri
+        {
+            // strong hole (deep, outward gradient all round): relax the rim-height and residual rules
+            let relaxed_fit = BasinFit {
+                rim_cv: 0.0,
+                ..fit.clone()
+            };
+            why = reject_reason(&ring.base, &relaxed_fit, &strong_cp, r_min, r_max, sigma);
+            ring.relaxed = why.is_empty();
+        }
+        if why.is_empty() && sym < p.min_symmetry {
+            why = format!("中心が暗い放射対称でない (外向きの勾配 {sym:.2})");
+        }
+        if why.is_empty() {
+            if let Some(ch) = check {
+                why = ch(&mut ring.base, &fit);
+            }
+        }
+        (Some(ring), Some(fit), why)
+    };
 
     // every candidate independently (in parallel); the "within 1 px of an accepted centre" skip is applied in
     // candidate order afterwards (the evaluation of a candidate does not depend on it)
@@ -591,24 +675,57 @@ pub fn detect_f(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option
                 }
             }
             if !why.is_empty() {
-                return Eval { ring, why, pts: (vec![], vec![]), centre: (f64::NAN, f64::NAN) };
+                return Eval {
+                    ring,
+                    why,
+                    pts: (vec![], vec![]),
+                    centre: (f64::NAN, f64::NAN),
+                };
             }
             let fit = fit.unwrap();
             let mut ring = ring.unwrap();
             if let (Some((zm, cm)), Some(rc)) = (&zm_coef, &raw_coef) {
                 let mopt = BasinOptions::default();
-                let bm = Basin::new(zm, cm, &labels, own, sigma, r_min, r_max, p.n_rays, p.rim_rel_frac, mopt);
+                let bm = Basin::new(
+                    zm,
+                    cm,
+                    &labels,
+                    own,
+                    sigma,
+                    r_min,
+                    r_max,
+                    p.n_rays,
+                    p.rim_rel_frac,
+                    mopt,
+                );
                 if let Some((rcen, rout)) = measure_at(&bm, fit.cx, fit.cy, fit.r) {
                     ring.base.d_center_nm = 2.0 * rcen * nm_per_px;
                     ring.base.d_outer_nm = rout.map(|v| 2.0 * v * nm_per_px);
                 }
-                let br = Basin::new(zs, rc, &labels, own, sigma, r_min, r_max, p.n_rays, p.rim_rel_frac, mopt);
-                ring.d_outer_raw_nm =
-                    measure_at(&br, fit.cx, fit.cy, fit.r).and_then(|m| m.1).map(|v| 2.0 * v * nm_per_px);
+                let br = Basin::new(
+                    zs,
+                    rc,
+                    &labels,
+                    own,
+                    sigma,
+                    r_min,
+                    r_max,
+                    p.n_rays,
+                    p.rim_rel_frac,
+                    mopt,
+                );
+                ring.d_outer_raw_nm = measure_at(&br, fit.cx, fit.cy, fit.r)
+                    .and_then(|m| m.1)
+                    .map(|v| 2.0 * v * nm_per_px);
             } else {
                 ring.d_outer_raw_nm = ring.base.d_outer_nm;
             }
-            Eval { ring: Some(ring), why, pts: fit.pts.clone(), centre: (fit.cx, fit.cy) }
+            Eval {
+                ring: Some(ring),
+                why,
+                pts: fit.pts.clone(),
+                centre: (fit.cx, fit.cy),
+            }
         })
         .collect();
 
@@ -617,13 +734,21 @@ pub fn detect_f(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option
     let mut done: Vec<(f64, f64)> = vec![];
     for (c, e) in keep.iter().zip(evals) {
         if !done.is_empty() {
-            let dmin = done.iter().map(|d| (d.0 - c.x).hypot(d.1 - c.y)).fold(f64::INFINITY, f64::min);
+            let dmin = done
+                .iter()
+                .map(|d| (d.0 - c.x).hypot(d.1 - c.y))
+                .fold(f64::INFINITY, f64::min);
             if dmin < 1.0 {
                 continue;
             }
         }
         if !e.why.is_empty() {
-            rejected.push(RejectedRing { ring: e.ring, x_px: c.x, y_px: c.y, reason: e.why });
+            rejected.push(RejectedRing {
+                ring: e.ring,
+                x_px: c.x,
+                y_px: c.y,
+                reason: e.why,
+            });
             continue;
         }
         done.push(e.centre);
@@ -660,21 +785,39 @@ pub fn detect_f(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option
                     fmt_g(p.size_outlier, 6)
                 );
                 let (x, y) = (g.base.x_px, g.base.y_px);
-                rejected.push(RejectedRing { ring: Some(g), x_px: x, y_px: y, reason });
+                rejected.push(RejectedRing {
+                    ring: Some(g),
+                    x_px: x,
+                    y_px: y,
+                    reason,
+                });
             }
             accepted = kept_r;
             crest = kept_c;
         }
     }
 
-    let items: Vec<_> = accepted.iter().zip(crest).map(|(g, pts)| c::pf_item(&g.base, pts, nm_per_px)).collect();
+    let items: Vec<_> = accepted
+        .iter()
+        .zip(crest)
+        .map(|(g, pts)| c::pf_item(&g.base, pts, nm_per_px))
+        .collect();
     let post = post_filter(
         &items,
-        &PostParams { r_max, max_rim_height_nm: p.max_rim_height_nm, min_rim_height_frac: p.min_rim_height_frac },
+        &PostParams {
+            r_max,
+            max_rim_height_nm: p.max_rim_height_nm,
+            min_rim_height_frac: p.min_rim_height_frac,
+        },
     );
     for (i, why) in post.rejected {
         let g = &accepted[i];
-        rejected.push(RejectedRing { ring: Some(g.clone()), x_px: g.base.x_px, y_px: g.base.y_px, reason: why });
+        rejected.push(RejectedRing {
+            ring: Some(g.clone()),
+            x_px: g.base.x_px,
+            y_px: g.base.y_px,
+            reason: why,
+        });
     }
     let rings: Vec<Ring> = post.kept.iter().map(|&i| accepted[i].clone()).collect();
     FResult {
@@ -685,7 +828,12 @@ pub fn detect_f(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params, check: Option
         labels,
         warnings: post.warnings,
         n_candidates: cands.len(),
-        maps: Maps { surface: surf, tophat: b, frst: fr, z_surface_removed: z },
+        maps: Maps {
+            surface: surf,
+            tophat: b,
+            frst: fr,
+            z_surface_removed: z,
+        },
         deconv: None,
     }
 }

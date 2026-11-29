@@ -160,9 +160,21 @@ pub fn linspace(a: f64, b: f64, n: usize, endpoint: bool) -> Vec<f64> {
     if n == 0 {
         return vec![];
     }
-    let div = if endpoint { (n.max(2) - 1) as f64 } else { n as f64 };
+    let div = if endpoint {
+        (n.max(2) - 1) as f64
+    } else {
+        n as f64
+    };
     let step = (b - a) / div;
-    (0..n).map(|i| if endpoint && i == n - 1 { b } else { a + i as f64 * step }).collect()
+    (0..n)
+        .map(|i| {
+            if endpoint && i == n - 1 {
+                b
+            } else {
+                a + i as f64 * step
+            }
+        })
+        .collect()
 }
 
 /// Python's `round` (banker's rounding to even), used where afmdb does `int(round(x))`.

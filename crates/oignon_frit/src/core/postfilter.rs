@@ -42,7 +42,10 @@ pub struct PostOutcome {
 }
 
 fn index_of(items: &[PfItem], ids: &[usize], cell: f64) -> PointIndex {
-    PointIndex::new(ids.iter().map(|&i| (items[i].x, items[i].y)).collect(), cell)
+    PointIndex::new(
+        ids.iter().map(|&i| (items[i].x, items[i].y)).collect(),
+        cell,
+    )
 }
 
 /// Fraction of `g`'s crest points that lie on the crest circle of each neighbour `k` (in `others`), for the
@@ -64,7 +67,8 @@ fn on_rims(
     for &k in others {
         let ki = &items[k];
         let rk = ki.r;
-        if k == g || size_max.is_some_and(|s| rk > s * rg) || size_min.is_some_and(|s| rg >= s * rk) {
+        if k == g || size_max.is_some_and(|s| rk > s * rg) || size_min.is_some_and(|s| rg >= s * rk)
+        {
             continue;
         }
         let dist = (gi.x - ki.x).hypot(gi.y - ki.y);
@@ -72,7 +76,11 @@ fn on_rims(
             continue;
         }
         let tol = (0.15 * rk).max(0.6);
-        let n_on = px.iter().zip(py).filter(|(x, y)| ((*x - ki.x).hypot(*y - ki.y) - rk).abs() < tol).count();
+        let n_on = px
+            .iter()
+            .zip(py)
+            .filter(|(x, y)| ((*x - ki.x).hypot(*y - ki.y) - rk).abs() < tol)
+            .count();
         out.push(n_on as f64 / px.len() as f64);
     }
     out
@@ -80,7 +88,10 @@ fn on_rims(
 
 /// Neighbours of `g` among `ids` (through `idx`, built on `ids`) within `d`.
 fn near(items: &[PfItem], idx: &PointIndex, ids: &[usize], g: usize, d: f64) -> Vec<usize> {
-    idx.ball(items[g].x, items[g].y, d).into_iter().map(|j| ids[j]).collect()
+    idx.ball(items[g].x, items[g].y, d)
+        .into_iter()
+        .map(|j| ids[j])
+        .collect()
 }
 
 /// The post-filter. `items` are the rings accepted individually, in the order they were accepted.
@@ -90,16 +101,24 @@ pub fn post_filter(items: &[PfItem], p: &PostParams) -> PostOutcome {
     let mut warnings = vec![];
     // duplicates, by decreasing score
     let mut accepted: Vec<usize> = (0..items.len()).collect();
-    accepted.sort_by(|&a, &b| items[b].score.partial_cmp(&items[a].score).unwrap_or(std::cmp::Ordering::Equal));
+    accepted.sort_by(|&a, &b| {
+        items[b]
+            .score
+            .partial_cmp(&items[a].score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let cell = r_max.max(1.0);
     let idx = index_of(items, &accepted, cell);
     let mut is_kept = vec![false; items.len()];
     let mut kept: Vec<usize> = vec![];
     for &g in &accepted {
         let gi = &items[g];
-        let dup = near(items, &idx, &accepted, g, 0.8 * r_max + 1.0).into_iter().any(|k| {
-            is_kept[k] && (gi.x - items[k].x).hypot(gi.y - items[k].y) < 0.8 * gi.r.max(items[k].r)
-        });
+        let dup = near(items, &idx, &accepted, g, 0.8 * r_max + 1.0)
+            .into_iter()
+            .any(|k| {
+                is_kept[k]
+                    && (gi.x - items[k].x).hypot(gi.y - items[k].y) < 0.8 * gi.r.max(items[k].r)
+            });
         if dup {
             rejected.push((g, "重複".to_string()));
         } else {
@@ -118,8 +137,10 @@ pub fn post_filter(items: &[PfItem], p: &PostParams) -> PostOutcome {
             .into_iter()
             .filter(|&k| confirmed[k])
             .collect();
-        let arcs: Vec<f64> =
-            on_rims(items, g, &others, None, Some(0.85)).into_iter().filter(|&f| f >= 0.22).collect();
+        let arcs: Vec<f64> = on_rims(items, g, &others, None, Some(0.85))
+            .into_iter()
+            .filter(|&f| f >= 0.22)
+            .collect();
         if arcs.len() >= 2 && arcs.iter().sum::<f64>() >= 0.5 {
             gap.push(g);
         } else {
@@ -128,7 +149,10 @@ pub fn post_filter(items: &[PfItem], p: &PostParams) -> PostOutcome {
     }
     if !gap.is_empty() {
         kept.retain(|g| !gap.contains(g));
-        rejected.extend(gap.iter().map(|&g| (g, "隙間(稜線が周りのリングのリム)".to_string())));
+        rejected.extend(
+            gap.iter()
+                .map(|&g| (g, "隙間(稜線が周りのリングのリム)".to_string())),
+        );
     }
 
     // a space surrounded by small rings (a large false annulus)
@@ -141,17 +165,28 @@ pub fn post_filter(items: &[PfItem], p: &PostParams) -> PostOutcome {
             .into_iter()
             .filter(|&k| {
                 let ki = &items[k];
-                k != g && ki.r < 0.7 * big_r && (gi.x - ki.x).hypot(gi.y - ki.y) < big_r + ki.r_out.max(ki.r + 1.0)
+                k != g
+                    && ki.r < 0.7 * big_r
+                    && (gi.x - ki.x).hypot(gi.y - ki.y) < big_r + ki.r_out.max(ki.r + 1.0)
             })
             .count();
         let others = near(items, &idx, &kept, g, r_max * 1.05 + 2.0 * big_r + 2.0);
-        if n_small >= 3 || on_rims(items, g, &others, Some(0.7), None).iter().sum::<f64>() >= 0.5 {
+        if n_small >= 3
+            || on_rims(items, g, &others, Some(0.7), None)
+                .iter()
+                .sum::<f64>()
+                >= 0.5
+        {
             composite.push(g);
         }
     }
     if !composite.is_empty() {
         kept.retain(|g| !composite.contains(g));
-        rejected.extend(composite.iter().map(|&g| (g, "小さいリングの集まり".to_string())));
+        rejected.extend(
+            composite
+                .iter()
+                .map(|&g| (g, "小さいリングの集まり".to_string())),
+        );
     }
 
     // rim height bounds
@@ -163,13 +198,21 @@ pub fn post_filter(items: &[PfItem], p: &PostParams) -> PostOutcome {
             hmax = Some(3.0 * h_med);
         }
         let hmin = p.min_rim_height_frac * h_med;
-        let too_low: Vec<usize> = kept.iter().copied().filter(|&g| items[g].rim_height_nm < hmin).collect();
+        let too_low: Vec<usize> = kept
+            .iter()
+            .copied()
+            .filter(|&g| items[g].rim_height_nm < hmin)
+            .collect();
         kept.retain(|&g| items[g].rim_height_nm >= hmin);
         let why = format!("リムが低すぎる (< {} nm、雑音とみなす)", fmt_g(hmin, 3));
         rejected.extend(too_low.into_iter().map(|g| (g, why.clone())));
     }
     if let Some(hmax) = hmax {
-        let too_high: Vec<usize> = kept.iter().copied().filter(|&g| items[g].rim_height_nm > hmax).collect();
+        let too_high: Vec<usize> = kept
+            .iter()
+            .copied()
+            .filter(|&g| items[g].rim_height_nm > hmax)
+            .collect();
         kept.retain(|&g| items[g].rim_height_nm <= hmax);
         let why = format!("リムが高すぎる (> {} nm、凝集塊とみなす)", fmt_g(hmax, 3));
         rejected.extend(too_high.into_iter().map(|g| (g, why.clone())));
@@ -179,13 +222,21 @@ pub fn post_filter(items: &[PfItem], p: &PostParams) -> PostOutcome {
         let ds: Vec<f64> = kept.iter().map(|&g| 2.0 * items[g].r).collect();
         let med_px = median(&ds);
         if med_px < 4.0 {
-            warnings.push(format!("リムの直径が {med_px:.1} px しかない: 画素が粗く直径の誤差が大きい"));
+            warnings.push(format!(
+                "リムの直径が {med_px:.1} px しかない: 画素が粗く直径の誤差が大きい"
+            ));
         }
     }
     kept.sort_by(|&a, &b| {
-        (items[a].y, items[a].x).partial_cmp(&(items[b].y, items[b].x)).unwrap_or(std::cmp::Ordering::Equal)
+        (items[a].y, items[a].x)
+            .partial_cmp(&(items[b].y, items[b].x))
+            .unwrap_or(std::cmp::Ordering::Equal)
     });
-    PostOutcome { kept, rejected, warnings }
+    PostOutcome {
+        kept,
+        rejected,
+        warnings,
+    }
 }
 
 /// Python's `format(x, ".{prec}g")`.
@@ -200,7 +251,11 @@ pub fn fmt_g(x: f64, prec: usize) -> String {
         };
     }
     if x == 0.0 {
-        return if x.is_sign_negative() { "-0".into() } else { "0".into() };
+        return if x.is_sign_negative() {
+            "-0".into()
+        } else {
+            "0".into()
+        };
     }
     let p = prec.max(1);
     let e_str = format!("{:.*e}", p - 1, x);

@@ -18,7 +18,10 @@ fn tree_model_matches_python() {
         let (_, want) = npy(&dir("fixtures_prims").join(format!("j_{name}_p.npy")));
         assert_eq!(s[1], tm.names.len());
         for (i, w) in want.iter().enumerate() {
-            let row: Vec<f32> = x[i * s[1]..(i + 1) * s[1]].iter().map(|&v| v as f32).collect();
+            let row: Vec<f32> = x[i * s[1]..(i + 1) * s[1]]
+                .iter()
+                .map(|&v| v as f32)
+                .collect();
             let got = tm.predict_proba(&row);
             assert!((got - w).abs() < 1e-12, "{name} row {i}: {got} vs {w}");
         }
@@ -36,10 +39,17 @@ fn run_case(name: &str) {
     let (zs, s) = j::preprocess(&fused, f, &p);
     let res = j::detect(&zs, s * ratio, f, &p);
     let secs = t.elapsed().as_secs_f64();
-    let got: Vec<_> = res.rings.iter().map(|g| (g.x_px, g.y_px, g.d_center_nm)).collect();
+    let got: Vec<_> = res
+        .rings
+        .iter()
+        .map(|g| (g.x_px, g.y_px, g.d_center_nm))
+        .collect();
     let (want, sigma_ref) = method_rings(&d, "J");
     let a = agreement(&got, &want, f);
-    eprintln!("J {name} ({}x{}): {secs:.2} s, sigma {} (ref {sigma_ref}), {a:?}", fused.w, fused.h, res.sigma_nm);
+    eprintln!(
+        "J {name} ({}x{}): {secs:.2} s, sigma {} (ref {sigma_ref}), {a:?}",
+        fused.w, fused.h, res.sigma_nm
+    );
     for (g, det) in got.iter().zip(&res.rings) {
         if !want.iter().any(|w| (g.0 - w.0).hypot(g.1 - w.1) < 1e-6) {
             eprintln!("  only in Rust: {det:?}");

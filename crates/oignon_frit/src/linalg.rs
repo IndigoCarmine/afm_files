@@ -120,7 +120,13 @@ pub fn axis_ratio(dx: &[f64], dy: &[f64]) -> f64 {
 /// Moore–Penrose pseudo-inverse of a square symmetric matrix (row-major `n × n`).
 pub fn pinv(a: &[f64], n: usize) -> Vec<f64> {
     let m = DMatrix::from_row_slice(n, n, a);
-    let smax = m.clone().svd(false, false).singular_values.iter().cloned().fold(0.0, f64::max);
+    let smax = m
+        .clone()
+        .svd(false, false)
+        .singular_values
+        .iter()
+        .cloned()
+        .fold(0.0, f64::max);
     match m.pseudo_inverse(1e-15 * smax.max(1e-300)) {
         Ok(p) => {
             let mut out = Vec::with_capacity(n * n);
@@ -152,8 +158,13 @@ mod tests {
 
     #[test]
     fn harmonic_amplitudes() {
-        let th: Vec<f64> = (0..36).map(|i| i as f64 * std::f64::consts::TAU / 36.0).collect();
-        let v: Vec<f64> = th.iter().map(|t| 2.0 + 0.5 * (3.0 * t).cos() - 0.3 * (3.0 * t).sin()).collect();
+        let th: Vec<f64> = (0..36)
+            .map(|i| i as f64 * std::f64::consts::TAU / 36.0)
+            .collect();
+        let v: Vec<f64> = th
+            .iter()
+            .map(|t| 2.0 + 0.5 * (3.0 * t).cos() - 0.3 * (3.0 * t).sin())
+            .collect();
         let h = harmonics(&th, &v, 3);
         assert!((h[0] - 2.0).abs() < 1e-9);
         assert!(h[1].abs() < 1e-9 && h[2].abs() < 1e-9);

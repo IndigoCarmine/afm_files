@@ -7,7 +7,9 @@ use crate::grid::{Grid, Mode};
 pub fn gaussian_kernel1d(sigma: f64, order: usize, radius: usize) -> Vec<f64> {
     let s2 = sigma * sigma;
     let r = radius as isize;
-    let mut phi: Vec<f64> = (-r..=r).map(|x| (-0.5 / s2 * (x * x) as f64).exp()).collect();
+    let mut phi: Vec<f64> = (-r..=r)
+        .map(|x| (-0.5 / s2 * (x * x) as f64).exp())
+        .collect();
     let sum: f64 = phi.iter().sum();
     for p in phi.iter_mut() {
         *p /= sum;
@@ -100,7 +102,13 @@ pub fn convolve_y(g: &Grid, k: &[f64], mode: Mode) -> Grid {
 }
 
 /// `ndimage.gaussian_filter(g, sigma, order=(order_y, order_x), mode=mode)` with the same σ on both axes.
-pub fn gaussian_filter_order(g: &Grid, sigma: f64, order_y: usize, order_x: usize, mode: Mode) -> Grid {
+pub fn gaussian_filter_order(
+    g: &Grid,
+    sigma: f64,
+    order_y: usize,
+    order_x: usize,
+    mode: Mode,
+) -> Grid {
     gaussian_filter_yx(g, (sigma, sigma), (order_y, order_x), mode)
 }
 

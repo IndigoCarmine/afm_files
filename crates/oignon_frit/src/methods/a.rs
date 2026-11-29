@@ -75,13 +75,25 @@ impl Default for Params {
 
 /// `a.preprocess` → (smoothed image, σ).
 pub fn preprocess(z: &Grid, nm_per_px: f64, p: &Params) -> (Grid, f64) {
-    pre(z, nm_per_px, p.smooth_nm, p.flatten_rows, SigmaKind::NeighbourDiff)
+    pre(
+        z,
+        nm_per_px,
+        p.smooth_nm,
+        p.flatten_rows,
+        SigmaKind::NeighbourDiff,
+    )
 }
 
 /// Python's `format(x, ".{p}g")`.
 pub(crate) fn fmt_g(x: f64, p: usize) -> String {
     if !x.is_finite() {
-        return if x.is_nan() { "nan".into() } else if x > 0.0 { "inf".into() } else { "-inf".into() };
+        return if x.is_nan() {
+            "nan".into()
+        } else if x > 0.0 {
+            "inf".into()
+        } else {
+            "-inf".into()
+        };
     }
     if x == 0.0 {
         return "0".into();
@@ -187,13 +199,30 @@ struct Sampled {
 
 /// a.py `_sample`: the ridge per direction in `[r_lo, r_hi]`, `r_lo = max(0.5 r, 0.6 r_min, 0.75)`.
 #[allow(clippy::too_many_arguments)]
-fn sample(coef: &Spline, cx: f64, cy: f64, r: f64, r_min: f64, r_max: f64, sigma: f64, ct: &[f64], st: &[f64]) -> Sampled {
+fn sample(
+    coef: &Spline,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    r_min: f64,
+    r_max: f64,
+    sigma: f64,
+    ct: &[f64],
+    st: &[f64],
+) -> Sampled {
     let n = ct.len();
     let r_lo = (0.5 * r).max(0.6 * r_min).max(0.75);
     let r_hi = (1.6 * r + 1.0).min(1.15 * r_max + 1.0);
     let r_far = r_hi + r.max(2.0) + 2.0;
     let dr = 0.25;
-    let rays = Rays::sample(|x, y| coef.at(x, y), cx, cy, ct, st, arange(0.0, r_far + 1e-9, dr));
+    let rays = Rays::sample(
+        |x, y| coef.at(x, y),
+        cx,
+        cy,
+        ct,
+        st,
+        arange(0.0, r_far + 1e-9, dr),
+    );
     let rs = &rays.rs;
     let m = rs.len();
     let rc = (0.3 * r).max(0.5);
@@ -211,7 +240,12 @@ fn sample(coef: &Spline, cx: f64, cy: f64, r: f64, r_min: f64, r_max: f64, sigma
     let mut hgt = vec![f64::NAN; n];
     let win: Vec<usize> = (0..m).filter(|&j| rs[j] >= r_lo && rs[j] <= r_hi).collect();
     if win.is_empty() {
-        return Sampled { rays, center, rad, hgt };
+        return Sampled {
+            rays,
+            center,
+            rad,
+            hgt,
+        };
     }
     let (j0, j1) = (win[0], *win.last().unwrap());
     let len = j1 - j0 + 1;
@@ -226,7 +260,8 @@ fn sample(coef: &Spline, cx: f64, cy: f64, r: f64, r_min: f64, r_max: f64, sigma
                 top = top.max(seg[k] - center);
             }
         }
-        if let Some(k) = (1..len.saturating_sub(1)).find(|&k| lm[k] && seg[k] - center >= 0.5 * top) {
+        if let Some(k) = (1..len.saturating_sub(1)).find(|&k| lm[k] && seg[k] - center >= 0.5 * top)
+        {
             let (dj, pk) = parabolic_peak(seg[k - 1], seg[k], seg[k + 1]);
             found.push((i, k, dj, pk));
         }
@@ -242,7 +277,12 @@ fn sample(coef: &Spline, cx: f64, cy: f64, r: f64, r_min: f64, r_max: f64, sigma
             hgt[f.0] = f.3;
         }
     }
-    Sampled { rays, center, rad, hgt }
+    Sampled {
+        rays,
+        center,
+        rad,
+        hgt,
+    }
 }
 
 /// a.py `_refine`: (fit, "") or (None, reason).
@@ -293,16 +333,29 @@ pub fn refine(
     }
     let px: Vec<f64> = ok.iter().map(|&i| cx + s.rad[i] * ct[i]).collect();
     let py: Vec<f64> = ok.iter().map(|&i| cy + s.rad[i] * st[i]).collect();
-    let res: Vec<f64> = px.iter().zip(&py).map(|(x, y)| (x - cx).hypot(y - cy) - r).collect();
+    let res: Vec<f64> = px
+        .iter()
+        .zip(&py)
+        .map(|(x, y)| (x - cx).hypot(y - cy) - r)
+        .collect();
     let med = median(&res);
     let dev: Vec<f64> = res.iter().map(|v| (v - med).abs()).collect();
     let thr = (2.5 * 1.4826 * median(&dev)).max(0.35);
     let good: Vec<bool> = dev.iter().map(|&d| d <= thr).collect();
     let ng = good.iter().filter(|&&g| g).count();
-    let resid = (res.iter().zip(&good).filter(|p| *p.1).map(|p| p.0 * p.0).sum::<f64>() / ng as f64).sqrt();
+    let resid = (res
+        .iter()
+        .zip(&good)
+        .filter(|p| *p.1)
+        .map(|p| p.0 * p.0)
+        .sum::<f64>()
+        / ng as f64)
+        .sqrt();
     let completeness = ng as f64 / n_rays as f64;
-    let (dx, dy): (Vec<f64>, Vec<f64>) =
-        (0..ok.len()).filter(|&k| good[k]).map(|k| (px[k] - cx, py[k] - cy)).unzip();
+    let (dx, dy): (Vec<f64>, Vec<f64>) = (0..ok.len())
+        .filter(|&k| good[k])
+        .map(|k| (px[k] - cx, py[k] - cy))
+        .unzip();
     let ar = axis_ratio(&dx, &dy);
 
     let sel: Vec<usize> = (0..ok.len()).filter(|&k| good[k]).map(|k| ok[k]).collect();
@@ -323,7 +376,9 @@ pub fn refine(
             n_bump += 1;
         }
         let lim = rr + r.max(2.0) + 2.0;
-        let far: Vec<usize> = (0..rs.len()).filter(|&j| rs[j] > rr && rs[j] <= lim).collect();
+        let far: Vec<usize> = (0..rs.len())
+            .filter(|&j| rs[j] > rr && rs[j] <= lim)
+            .collect();
         if let Some(&last) = far.last() {
             let b = far.iter().map(|&j| prof[j]).fold(f64::INFINITY, f64::min);
             bgs.push(b);
@@ -336,8 +391,16 @@ pub fn refine(
         }
     }
     let n_good = ng.max(1) as f64;
-    let r_outer = if outer.len() as f64 >= 0.5 * n_good { Some(median(&outer)) } else { None };
-    let r_inner = if inner.len() as f64 >= 0.5 * n_good { Some(median(&inner)) } else { None };
+    let r_outer = if outer.len() as f64 >= 0.5 * n_good {
+        Some(median(&outer))
+    } else {
+        None
+    };
+    let r_inner = if inner.len() as f64 >= 0.5 * n_good {
+        Some(median(&inner))
+    } else {
+        None
+    };
     Ok(Fit {
         cx,
         cy,
@@ -347,7 +410,11 @@ pub fn refine(
         axis_ratio: ar,
         rim: median(&rim_h),
         center: s.center,
-        bg: if bgs.is_empty() { s.center } else { median(&bgs) },
+        bg: if bgs.is_empty() {
+            s.center
+        } else {
+            median(&bgs)
+        },
         r_outer,
         r_inner,
         inner_bump: n_bump as f64 / sel.len().max(1) as f64,
@@ -355,7 +422,14 @@ pub fn refine(
 }
 
 /// a.py `_reject_reason` ("" = accepted).
-pub fn reject_reason(g: &Detection, fit: &Fit, p: &Params, r_min: f64, r_max: f64, sigma: f64) -> String {
+pub fn reject_reason(
+    g: &Detection,
+    fit: &Fit,
+    p: &Params,
+    r_min: f64,
+    r_max: f64,
+    sigma: f64,
+) -> String {
     if fit.r < r_min * 0.95 || fit.r > r_max * 1.05 {
         return format!("直径が範囲外 ({} nm)", fmt_g(g.d_center_nm, 3));
     }
@@ -381,7 +455,12 @@ pub fn reject_reason(g: &Detection, fit: &Fit, p: &Params, r_min: f64, r_max: f6
 }
 
 fn rej(g: &Detection, reason: String) -> Rejected {
-    Rejected { ring: Some(g.clone()), x_px: g.x_px, y_px: g.y_px, reason }
+    Rejected {
+        ring: Some(g.clone()),
+        x_px: g.x_px,
+        y_px: g.y_px,
+        reason,
+    }
 }
 
 /// `a.detect_rings(zs, nm_per_px, params, preprocessed=True, sigma_nm=sigma)`.
@@ -415,7 +494,8 @@ pub fn detect(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> MethodResult
                 completeness: fit.completeness,
                 resid_nm: fit.resid * nm_per_px,
                 // the smaller of dip and rim height (a false ring around a gap has only a large dip)
-                score: fit.completeness * dip.min(rim_height).max(0.0) / sigma * (1.0 - fit.resid / fit.r).max(0.0),
+                score: fit.completeness * dip.min(rim_height).max(0.0) / sigma
+                    * (1.0 - fit.resid / fit.r).max(0.0),
                 at_edge: at_edge(fit.cx, fit.cy, r_out, cols, rows),
             };
             Ok((ring, fit))
@@ -426,13 +506,23 @@ pub fn detect(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> MethodResult
     let mut rejected: Vec<Rejected> = vec![];
     for (&(x0, y0, _, _), f) in cands.iter().zip(fits) {
         match f {
-            Err(why) => rejected.push(Rejected { ring: None, x_px: x0, y_px: y0, reason: why.to_string() }),
+            Err(why) => rejected.push(Rejected {
+                ring: None,
+                x_px: x0,
+                y_px: y0,
+                reason: why.to_string(),
+            }),
             Ok((ring, fit)) => {
                 let why = reject_reason(&ring, &fit, p, r_min, r_max, sigma);
                 if why.is_empty() {
                     accepted.push(ring);
                 } else {
-                    rejected.push(Rejected { ring: Some(ring), x_px: x0, y_px: y0, reason: why });
+                    rejected.push(Rejected {
+                        ring: Some(ring),
+                        x_px: x0,
+                        y_px: y0,
+                        reason: why,
+                    });
                 }
             }
         }
@@ -444,7 +534,9 @@ pub fn detect(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> MethodResult
     let mut kept: Vec<Detection> = vec![];
     for g in accepted {
         let rg = rad(&g);
-        let dup = kept.iter().any(|k| (g.x_px - k.x_px).hypot(g.y_px - k.y_px) < 0.8 * (rg + rad(k)));
+        let dup = kept
+            .iter()
+            .any(|k| (g.x_px - k.x_px).hypot(g.y_px - k.y_px) < 0.8 * (rg + rad(k)));
         if dup {
             rejected.push(rej(&g, "重複".into()));
         } else {
@@ -461,7 +553,8 @@ pub fn detect(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> MethodResult
                 .filter(|&k| {
                     k != i
                         && radius[k] < 0.7 * big
-                        && (kept[i].x_px - kept[k].x_px).hypot(kept[i].y_px - kept[k].y_px) < big + 0.9 * radius[k]
+                        && (kept[i].x_px - kept[k].x_px).hypot(kept[i].y_px - kept[k].y_px)
+                            < big + 0.9 * radius[k]
                 })
                 .count();
             n_small >= 3
@@ -488,13 +581,15 @@ pub fn detect(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> MethodResult
             hmax = Some(3.0 * h_med);
         }
         let hmin = p.min_rim_height_frac * h_med;
-        let (keep, low): (Vec<Detection>, Vec<Detection>) = kept.into_iter().partition(|g| g.rim_height_nm >= hmin);
+        let (keep, low): (Vec<Detection>, Vec<Detection>) =
+            kept.into_iter().partition(|g| g.rim_height_nm >= hmin);
         kept = keep;
         let msg = format!("リムが低すぎる (< {} nm、雑音とみなす)", fmt_g(hmin, 3));
         rejected.extend(low.iter().map(|g| rej(g, msg.clone())));
     }
     if let Some(hmax) = hmax {
-        let (keep, high): (Vec<Detection>, Vec<Detection>) = kept.into_iter().partition(|g| g.rim_height_nm <= hmax);
+        let (keep, high): (Vec<Detection>, Vec<Detection>) =
+            kept.into_iter().partition(|g| g.rim_height_nm <= hmax);
         kept = keep;
         let msg = format!("リムが高すぎる (> {} nm、凝集塊とみなす)", fmt_g(hmax, 3));
         rejected.extend(high.iter().map(|g| rej(g, msg.clone())));
@@ -503,11 +598,18 @@ pub fn detect(zs: &Grid, sigma: f64, nm_per_px: f64, p: &Params) -> MethodResult
     if !kept.is_empty() {
         let med_px = median(&kept.iter().map(|g| g.d_center_nm).collect::<Vec<_>>()) / nm_per_px;
         if med_px < 4.0 {
-            warnings.push(format!("リムの直径が {med_px:.1} px しかない: 画素が粗く直径の誤差が大きい"));
+            warnings.push(format!(
+                "リムの直径が {med_px:.1} px しかない: 画素が粗く直径の誤差が大きい"
+            ));
         }
     }
     kept.sort_by(|a, b| (a.y_px, a.x_px).partial_cmp(&(b.y_px, b.x_px)).unwrap());
-    MethodResult { rings: kept, rejected, sigma_nm: sigma, warnings }
+    MethodResult {
+        rings: kept,
+        rejected,
+        sigma_nm: sigma,
+        warnings,
+    }
 }
 
 #[cfg(test)]
