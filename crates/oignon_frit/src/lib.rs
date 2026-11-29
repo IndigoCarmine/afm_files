@@ -17,6 +17,7 @@ pub mod grid;
 pub mod linalg;
 pub mod methods;
 pub mod ndimage;
+pub mod optim;
 pub mod shape;
 pub mod session;
 pub mod spatial;
