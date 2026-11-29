@@ -76,12 +76,17 @@ pub fn spline_filter(g: &Grid, mode: Mode) -> Grid {
     out
 }
 
+/// Cubic B-spline weights computed with the same floating-point operations as scipy's
+/// `get_spline_interpolation_weights` (bit-identical results matter where afmdb compares samples on a plateau).
 #[inline]
 fn cubic_weights(t: f64) -> [f64; 4] {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    let u = 1.0 - t;
-    [u * u * u / 6.0, (3.0 * t3 - 6.0 * t2 + 4.0) / 6.0, (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) / 6.0, t3 / 6.0]
+    let y = t;
+    let z = 1.0 - y;
+    let w1 = (y * y * (y - 2.0) * 3.0 + 4.0) / 6.0;
+    let w2 = (z * z * (z - 2.0) * 3.0 + 4.0) / 6.0;
+    let w0 = z * z * z / 6.0;
+    let w3 = 1.0 - w0 - w1 - w2;
+    [w0, w1, w2, w3]
 }
 
 #[inline]
@@ -110,12 +115,14 @@ pub fn cubic_at(coef: &Grid, x: f64, y: f64, mode: Mode) -> f64 {
     for k in 0..4 {
         xi[k] = ext(sx + k as isize, w, mode);
     }
+    // scipy's order of operations: t += (c · wy) · wx, y outer, x inner
     let mut acc = 0.0;
     for j in 0..4 {
         let yy = ext(sy + j as isize, h, mode);
         let row = &coef.data[yy * w..(yy + 1) * w];
-        let s = wx[0] * row[xi[0]] + wx[1] * row[xi[1]] + wx[2] * row[xi[2]] + wx[3] * row[xi[3]];
-        acc += wy[j] * s;
+        for k in 0..4 {
+            acc += row[xi[k]] * wy[j] * wx[k];
+        }
     }
     acc
 }
