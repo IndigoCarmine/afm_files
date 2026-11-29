@@ -129,15 +129,23 @@ pub fn linear_at(g: &Grid, x: f64, y: f64, mode: Mode) -> f64 {
     }
     let fx = x.floor();
     let fy = y.floor();
-    let tx = x - fx;
-    let ty = y - fy;
     let x0 = ext(fx as isize, w, mode);
     let x1 = ext(fx as isize + 1, w, mode);
     let y0 = ext(fy as isize, h, mode);
     let y1 = ext(fy as isize + 1, h, mode);
-    let a = g.data[y0 * w + x0] * (1.0 - tx) + g.data[y0 * w + x1] * tx;
-    let b = g.data[y1 * w + x0] * (1.0 - tx) + g.data[y1 * w + x1] * tx;
-    a * (1.0 - ty) + b * ty
+    // scipy's arithmetic, bit for bit: weights (1 − t, 1 − (1 − t)) and `acc += (c · w_y) · w_x` over the
+    // corners in (y, x) order (a flat edge then interpolates to exactly its value, which ties in ridge searches
+    // depend on)
+    let wx0 = 1.0 - (x - fx);
+    let wx1 = 1.0 - wx0;
+    let wy0 = 1.0 - (y - fy);
+    let wy1 = 1.0 - wy0;
+    let mut acc = 0.0;
+    acc += g.data[y0 * w + x0] * wy0 * wx0;
+    acc += g.data[y0 * w + x1] * wy0 * wx1;
+    acc += g.data[y1 * w + x0] * wy1 * wx0;
+    acc += g.data[y1 * w + x1] * wy1 * wx1;
+    acc
 }
 
 /// A cubic spline ready to sample. `pad` is the edge padding scipy adds before prefiltering when
