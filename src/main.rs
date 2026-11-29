@@ -5,6 +5,7 @@ mod calibration;
 mod colormap;
 mod name_filter;
 mod parser;
+mod rings_tab;
 mod view3d;
 
 /// Add a CJK face to the font stack. The UI itself is English, but file names

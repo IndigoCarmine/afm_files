@@ -17,6 +17,7 @@ enum Tab {
     HeightAnalysis,
     Analysis,
     View3D,
+    Rings,
 }
 
 #[derive(PartialEq, Clone)]
@@ -104,6 +105,9 @@ pub struct AfmViewerApp {
     // (where the GL context is current); the outcome is reported back here.
     export_request: Option<PathBuf>,
     export_status: Arc<Mutex<Option<(String, bool)>>>,
+
+    // Ring detection (oignon_frit)
+    rings: crate::rings_tab::RingsTab,
 }
 
 impl Default for AfmViewerApp {
@@ -158,6 +162,7 @@ impl Default for AfmViewerApp {
             mesh_key: None,
             export_request: None,
             export_status: Arc::new(Mutex::new(None)),
+            rings: crate::rings_tab::RingsTab::default(),
         }
     }
 }
@@ -1897,6 +1902,9 @@ impl eframe::App for AfmViewerApp {
                 if ui.selectable_label(self.tab == Tab::View3D, "3D").clicked() {
                     self.tab = Tab::View3D;
                 }
+                if ui.selectable_label(self.tab == Tab::Rings, "Rings").clicked() {
+                    self.tab = Tab::Rings;
+                }
             });
             ui.separator();
 
@@ -1905,6 +1913,11 @@ impl eframe::App for AfmViewerApp {
                 Tab::HeightAnalysis => self.show_analysis_tab(ui, ctx),
                 Tab::Analysis => self.show_filter_tab(ui, ctx),
                 Tab::View3D => self.show_view3d_tab(ui),
+                Tab::Rings => {
+                    let current = self.selected.and_then(|i| self.files.get(i)).cloned();
+                    let cal = self.active_calibration();
+                    self.rings.show(ui, ctx, current.as_deref(), cal, self.colormap);
+                }
             }
         });
     }

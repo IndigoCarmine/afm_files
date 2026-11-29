@@ -899,6 +899,157 @@ pub fn load_spm(
     })
 }
 
+/// One decoded channel of a Nanoscope file, for the ring detection.
+pub struct RawChannel {
+    /// "Height Trace", "Peak Force Error Retrace", ... (a repeated label gets " #2")
+    pub label: String,
+    pub cols: usize,
+    pub rows: usize,
+    /// row 0 = top; heights in nm, other channels in V (or raw LSB without a V/LSB)
+    pub data: Vec<f32>,
+    pub is_height: bool,
+}
+
+/// All the height and error-signal channels of a file, plus the scan size.
+pub struct SpmChannels {
+    pub channels: Vec<RawChannel>,
+    pub scan_size_x_nm: f32,
+    pub scan_size_y_nm: f32,
+    #[allow(dead_code)]
+    pub instrument_id: Option<String>,
+}
+
+/// Name without the direction, normalised as afmdb's `_classify_channels` does.
+fn channel_kind(label: &str) -> (bool, bool) {
+    let mut l = label.to_ascii_lowercase().replace('_', " ");
+    if let Some(i) = l.find(" #") {
+        l.truncate(i);
+    }
+    let l = l.trim();
+    let base = l
+        .strip_suffix("retrace")
+        .or_else(|| l.strip_suffix("trace"))
+        .unwrap_or(l)
+        .trim();
+    (base == "height", base.contains("error"))
+}
+
+/// Decode every Height and error-signal channel (afmdb `spm.load_channels` + `rings.load_file_channels`).
+///
+/// Unlike [`load_spm`], the samples are always read little-endian: afmdb found that `Start context` values such
+/// as `OL1BIG` do not describe the byte order. A height channel whose 0.5–99.5 percentile span covers ≥ 90% of
+/// the integer full scale is treated as garbage and skipped.
+pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
+    let bytes = read_file_bytes(path)?;
+    let marker = b"\\*File list end";
+    let marker_pos = find_bytes(&bytes, marker)
+        .ok_or_else(|| "Could not find \\*File list end marker in file".to_string())?;
+    let header_text = String::from_utf8_lossy(&bytes[..marker_pos + marker.len()]);
+    let (conditions, blocks) = parse_header_and_image_blocks(&header_text);
+    let infos = list_channels_from_blocks(&blocks);
+    let mut out: Vec<RawChannel> = vec![];
+    let mut size: Option<(f32, f32)> = None;
+    for info in &infos {
+        let block = &blocks[info.index];
+        let label0 = format!("{} {}", info.name, info.direction.trim()).trim().to_string();
+        let (is_height, is_error) = channel_kind(&label0);
+        if !is_height && !is_error {
+            continue;
+        }
+        let field = |k: &str| parse_usize_field(block.fields.get(k), k);
+        let (Ok(off), Ok(len), Ok(cols), Ok(rows), Ok(bpp)) = (
+            field("Data offset"),
+            field("Data length"),
+            field("Samps/line"),
+            field("Number of lines"),
+            field("Bytes/pixel"),
+        ) else {
+            continue;
+        };
+        let need = cols * rows * bpp;
+        if !(bpp == 2 || bpp == 4) || need > len || off + need > bytes.len() {
+            continue;
+        }
+        let raw = &bytes[off..off + need];
+        let mut vals: Vec<f64> = match bpp {
+            2 => raw.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f64).collect(),
+            _ => raw.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect(),
+        };
+        // stored bottom row first
+        let mut flipped = Vec::with_capacity(vals.len());
+        for r in (0..rows).rev() {
+            flipped.extend_from_slice(&vals[r * cols..(r + 1) * cols]);
+        }
+        vals = flipped;
+        let levels = (1u64 << (8 * bpp)) as f64;
+        let (scale, full) = match parse_nm_per_lsb(block, &conditions, bpp) {
+            Ok(k) => (k as f64, k as f64 * levels),
+            Err(_) => {
+                let z = block
+                    .fields
+                    .iter()
+                    .find_map(|(k, v)| (k.ends_with(":Z scale") || k == "Z scale").then_some(v.as_str()))
+                    .unwrap_or("");
+                match parse_float_before_unit(z, "V/LSB") {
+                    Some(v) => {
+                        let mut v = v as f64;
+                        if let Some(fs) = parse_last_float(z) {
+                            if fs > 0.0 {
+                                v = v.min(fs as f64 / levels);
+                            }
+                        }
+                        (v, v * levels)
+                    }
+                    None => (1.0, levels),
+                }
+            }
+        };
+        if is_height {
+            if parse_nm_per_lsb(block, &conditions, bpp).is_err() {
+                continue;
+            }
+            let mut s: Vec<f64> = vals.iter().map(|v| v * scale).collect();
+            s.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
+            let pct = |q: f64| {
+                let pos = q / 100.0 * (s.len() - 1) as f64;
+                let lo = pos.floor() as usize;
+                let hi = (lo + 1).min(s.len() - 1);
+                s[lo] + (s[hi] - s[lo]) * (pos - lo as f64)
+            };
+            if full > 0.0 && (pct(99.5) - pct(0.5)) / full >= 0.9 {
+                continue;
+            }
+        }
+        if size.is_none() && is_height {
+            size = Some(parse_scan_size_nm_xy(&conditions, &block.fields, cols, rows));
+        }
+        let mut label = label0.clone();
+        let mut n = 2;
+        while out.iter().any(|c| c.label == label) {
+            label = format!("{label0} #{n}");
+            n += 1;
+        }
+        out.push(RawChannel {
+            label,
+            cols,
+            rows,
+            data: vals.iter().map(|v| (v * scale) as f32).collect(),
+            is_height,
+        });
+    }
+    if !out.iter().any(|c| c.is_height) {
+        return Err("no usable height channel".into());
+    }
+    let (sx, sy) = size.unwrap();
+    Ok(SpmChannels {
+        channels: out,
+        scan_size_x_nm: sx,
+        scan_size_y_nm: sy,
+        instrument_id: instrument_id(&conditions),
+    })
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1190,5 +1341,35 @@ mod tests {
         // Z scales the height samples themselves.
         assert_eq!(img.data, vec![2.0, 4.0, 6.0, 8.0]);
         assert_eq!(img.calibration.z, 0.5);
+    }
+
+    /// Agrees with afmdb `rings.load_file_channels` (reference written by
+    /// `crates/oignon_frit/tools/make_fixtures.py spm`). Skipped when the data is not on this machine.
+    #[test]
+    fn load_spm_channels_matches_afmdb() {
+        let spm = std::path::Path::new(
+            "C:/repos/AFM/リング解析データ　田中/20261119_1R+1S_octane_aspre_1um.0_00000.spm",
+        );
+        let fx = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/oignon_frit/tests/fixtures/spre_1um_0_00000");
+        if !spm.exists() || !fx.join("meta.json").exists() {
+            eprintln!("skipping: reference data not present");
+            return;
+        }
+        fn npy_f64(p: &std::path::Path) -> Vec<f64> {
+            let b = std::fs::read(p).unwrap();
+            let hl = u16::from_le_bytes([b[8], b[9]]) as usize;
+            b[10 + hl..].chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()
+        }
+        let got = load_spm_channels(spm).unwrap();
+        let meta = std::fs::read_to_string(fx.join("meta.json")).unwrap();
+        for (k, ch) in got.channels.iter().enumerate() {
+            assert!(meta.contains(&format!("\"{}\"", ch.label)), "label {}", ch.label);
+            let want = npy_f64(&fx.join(format!("ch{k}.npy")));
+            assert_eq!(want.len(), ch.data.len());
+            let scale = want.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            let d = want.iter().zip(&ch.data).fold(0.0f64, |m, (a, b)| m.max((a - *b as f64).abs()));
+            assert!(d <= 1e-5 * scale, "{}: max diff {d}", ch.label);
+        }
     }
 }
