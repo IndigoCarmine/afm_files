@@ -553,6 +553,7 @@ impl RingsTab {
                     } else {
                         ui.small("auto: accepted");
                     }
+                    ui.small(if t.is_on(c.id) { "now: on" } else { "now: off" });
                 });
             }
         }
@@ -813,7 +814,7 @@ impl RingsTab {
                     painter.circle_stroke(sp, r, Stroke::new(1.5_f32, GREEN));
                 }
             } else if self.show_rejected {
-                painter.circle_stroke(sp, r, Stroke::new(0.8_f32, RED.gamma_multiply(0.7)));
+                painter.circle_stroke(sp, r, Stroke::new(1.2_f32, RED.gamma_multiply(0.85)));
             }
             if t.highlight == Some(i) {
                 painter.circle_stroke(sp, r + 3.0, Stroke::new(2.0_f32, YELLOW));

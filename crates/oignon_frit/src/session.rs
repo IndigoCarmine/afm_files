@@ -149,3 +149,38 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod round_trip {
+    use super::*;
+    use crate::types::Method;
+
+    #[test]
+    fn save_and_load() {
+        let r = PickResult {
+            candidates: vec![Candidate { id: 0, x_px: 3.0, y_px: 4.0, d_center_nm: 8.0, methods: vec![Method::C], ..Default::default() }],
+            features: vec![vec![1.0, 2.0]],
+            feature_names: vec!["a".into(), "b".into()],
+            methods: vec![Method::C],
+            per_method: vec![],
+            zs: Grid::from_fn(5, 3, |x, y| x as f64 * 0.5 - y as f64),
+            sigma: 0.1,
+            nm_per_px: 1.5,
+            lateral_scale: 2.0,
+            psf_px: 1.3,
+            warnings: vec![],
+            seconds_front: 0.0,
+        };
+        let mut s = Session::new(Some("x.spm".into()), &PickParams::default(), &r, 0.3);
+        s.edits.off.insert(0);
+        s.edits.added.push((1.0, 2.0));
+        let p = std::env::temp_dir().join("oignon_frit_session_test.json");
+        s.save(&p).unwrap();
+        let t = Session::load(&p).unwrap();
+        let _ = std::fs::remove_file(&p);
+        assert_eq!(t.zs().unwrap(), r.zs);
+        assert_eq!(t.edits, s.edits);
+        assert_eq!(t.candidates[0].methods, vec![Method::C]);
+        assert_eq!((t.lateral_scale, t.psf_px, t.threshold), (2.0, 1.3, 0.3));
+    }
+}
