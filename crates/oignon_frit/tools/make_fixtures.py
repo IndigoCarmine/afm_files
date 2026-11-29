@@ -36,6 +36,16 @@ def _ring_json(g) -> dict:
     return d
 
 
+def _conv(o):
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    if isinstance(o, (np.floating, np.integer, np.bool_)):
+        return o.item()
+    if isinstance(o, tuple):
+        return list(o)
+    return str(o)
+
+
 def prims() -> None:
     from scipy import ndimage, signal
     from skimage.morphology import h_minima
@@ -123,15 +133,37 @@ def run_case(name: str, channels: dict, nm_per_px, extra: dict) -> None:
                      "info": {k: (v if isinstance(v, (int, float, str, bool)) else str(v))
                               for k, v in fe.pre["info"].items()}}
 
+    np.save(out / "gx_h.npy", fe.pre["gx_h"])
+    for d, a in fe.pre["aligned"].items():
+        np.save(out / f"aligned_{d}.npy", a)
+    for d, a in (fe.per_dir or {}).items():
+        np.save(out / f"per_dir_{d}.npy", a)
+    if fe.pre.get("half_diff") is not None:
+        np.save(out / "half_diff.npy", fe.pre["half_diff"])
+    meta["front"]["dirs"] = list(fe.pre["dirs"])
+    meta["front"]["errors"] = list(fe.pre["errors"])
+    meta["front"]["s_px"] = float(fe.pre["s_px"])
+    meta["front"]["sigma_tr"] = fe.pre.get("sigma_tr")
+
+    # each method on the fused image alone (no dual-input union), as rings._run_one runs it
+    fused_only = {}
+    for name in methods:
+        m = rings.METHODS[name]
+        pre = fe.pre if hasattr(m, "detect_rings_prepared") else None
+        r, _ = rings._run_one(name, fe.fused, fe.nm_per_px, params, fe.sigma_ratio, pre)
+        fused_only[name] = {"sigma_nm": float(r.sigma_nm), "rings": [_ring_json(g) for g in r.rings],
+                            "n_rejected": len(r.rejected)}
+    json.dump(fused_only, open(out / "methods_fused.json", "w"), indent=1, default=_conv)
+
     per, secs = rings.run_methods(fe.fused, fe.nm_per_px, params, methods, n_jobs=6, front=fe)
     meta["seconds"] = secs
     meta["sigma_by_method"] = {m: float(r.sigma_nm) for m, r in per.items()}
     json.dump({m: [_ring_json(g) for g in r.rings] for m, r in per.items()},
-              open(out / "methods.json", "w"), indent=1)
+              open(out / "methods.json", "w"), indent=1, default=_conv)
 
     res = rings.detect_rings_multi(channels, nm_per_px, params, methods, mode="supervised", n_jobs=6, front=fe)
     cands = [core.ring_to_dict(g, i) for i, g in enumerate(res.rings)]
-    json.dump(cands, open(out / "candidates.json", "w"), indent=1)
+    json.dump(cands, open(out / "candidates.json", "w"), indent=1, default=_conv)
     np.save(out / "features.npy", np.asarray(res.stats["features"], np.float64))
     meta["feature_names"] = list(res.stats["feature_names"])
 
@@ -140,9 +172,9 @@ def run_case(name: str, channels: dict, nm_per_px, extra: dict) -> None:
     meta["accepted"] = acc
     items = core.apply_edits(cands, acc, core.empty_edits())
     fin = core.finalize(items, res.z, res.nm_per_px, res.sigma_nm, shape=True, n_jobs=6)
-    json.dump([_ring_json(g) for g in fin.rings], open(out / "final.json", "w"), indent=1)
+    json.dump([_ring_json(g) for g in fin.rings], open(out / "final.json", "w"), indent=1, default=_conv)
     meta["final_info"] = {k: v for k, v in fin.info.items() if isinstance(v, (int, float, str, list))}
-    json.dump(meta, open(out / "meta.json", "w"), indent=1, default=str)
+    json.dump(meta, open(out / "meta.json", "w"), indent=1, default=_conv)
     print("wrote", out, {m: len(r.rings) for m, r in per.items()}, "candidates", len(cands), "final", len(fin.rings))
 
 
