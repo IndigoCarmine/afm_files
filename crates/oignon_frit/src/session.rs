@@ -74,7 +74,8 @@ impl Session {
 
     pub fn load(path: &Path) -> Result<Self, String> {
         let s = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let v: Session = serde_json::from_str(&s).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut v: Session = serde_json::from_str(&s).map_err(|e| format!("{}: {e}", path.display()))?;
+        v.edits.fix_uids();
         if v.version > VERSION {
             return Err(format!("{}: session version {} is newer than this program ({VERSION})", path.display(), v.version));
         }
@@ -173,7 +174,9 @@ mod round_trip {
         };
         let mut s = Session::new(Some("x.spm".into()), &PickParams::default(), &r, 0.3);
         s.edits.off.insert(0);
-        s.edits.added.push((1.0, 2.0));
+        s.edits.add(1.0, 2.0, None);
+        s.edits.add(3.0, 4.0, Some(12.5));
+        s.edits.resized.insert(0, 9.0);
         let p = std::env::temp_dir().join("oignon_frit_session_test.json");
         s.save(&p).unwrap();
         let t = Session::load(&p).unwrap();
@@ -182,5 +185,14 @@ mod round_trip {
         assert_eq!(t.edits, s.edits);
         assert_eq!(t.candidates[0].methods, vec![Method::C]);
         assert_eq!((t.lateral_scale, t.psf_px, t.threshold), (2.0, 1.3, 0.3));
+    }
+
+    #[test]
+    fn old_added_form_still_loads() {
+        let mut e: Edits = serde_json::from_str(r#"{"off":[],"on":[],"moved":{},"added":[[1.0,2.0],[3.0,4.0]]}"#).unwrap();
+        e.fix_uids();
+        assert_eq!(e.added.len(), 2);
+        assert!(e.added[0].uid != 0 && e.added[0].uid != e.added[1].uid);
+        assert_eq!((e.added[1].x_px, e.added[1].y_px, e.added[1].d_nm), (3.0, 4.0, None));
     }
 }

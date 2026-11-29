@@ -3,6 +3,7 @@ mod analysis;
 mod app;
 mod calibration;
 mod colormap;
+mod imagej;
 mod name_filter;
 mod parser;
 mod rings_tab;

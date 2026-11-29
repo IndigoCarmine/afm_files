@@ -213,4 +213,10 @@ pub struct FinalRing {
     pub manual_moved: bool,
     pub added: bool,
     pub shape: Option<ShapeFit>,
+    /// geometry drawn by hand (not fitted; rim measures are NaN)
+    #[serde(default)]
+    pub hand: bool,
+    /// uid of the added ring in [`crate::tune::Edits::added`]
+    #[serde(default)]
+    pub added_uid: Option<usize>,
 }
