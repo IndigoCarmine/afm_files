@@ -9,3 +9,4 @@
 *.dmg
 *.deb
 /crates/oignon_frit/tests/fixtures/
+/.claude/worktrees/

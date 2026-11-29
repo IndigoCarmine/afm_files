@@ -561,7 +561,7 @@ fn ring_feature_row(
     // u = round(arange(0, 2.21, 0.1), 2)
     let u: Vec<f64> = (0..23).map(|i| (i as f64 * 0.1 * 100.0).round() / 100.0).collect();
     let nu = u.len();
-    let th: Vec<f64> = (0..n_rays).map(|i| i as f64 * std::f64::consts::TAU / n_rays as f64).collect();
+    let th = crate::stats::linspace(0.0, std::f64::consts::TAU, n_rays, false);
     let mut v = vec![0.0; n_rays * nu];
     for (i, t) in th.iter().enumerate() {
         let (c, s) = (t.cos(), t.sin());
