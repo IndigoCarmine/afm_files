@@ -40,7 +40,7 @@ Bruker Nanoscope の SPM ファイル（`.spm`）を表示・解析するデス�
 cargo run
 ```
 
-Rust 2021 エディション以降が必要です。
+Rust 1.95 以降が必要です（egui / eframe 0.37）。
 
 ### 依存クレート
 
@@ -50,6 +50,65 @@ Rust 2021 エディション以降が必要です。
 | `egui_plot` | 断面プロットウィジェット |
 | `rfd` | ネイティブファイルダイアログ |
 | `image` | PNG エクスポート |
+
+## ライブラリとして使う
+
+`afm_viewer` バイナリに加えて、ライブラリ `afm_files` もビルドされます。別の egui
+アプリからこのビューアで高さ像を表示できます — カラーマップ（AFM Hot / Gray /
+Viridis）、Z 範囲の操作と **Data Range** リセット、パン／ズーム、ラインプロファイル
+解析（ドラッグ可能なハンドル、マーカー A/B による ΔD/ΔH、プロファイルの CSV/PNG
+エクスポート）。
+
+ライブラリが必要とするのは `egui` 0.37 と `egui_plot` 0.38（エクスポート用に `rfd`、
+PNG のみの `image`、`ab_glyph`）だけです。eframe には依存しないため、eframe の
+どちらのレンダラ（wgpu / glow）でも動作します。
+
+```toml
+[dependencies]
+# GitHub から
+afm_files = { git = "https://github.com/IndigoCarmine/afm_files", branch = "master", default-features = false }
+# …またはローカルのチェックアウトから
+afm_files = { path = "../afm_files", default-features = false }
+```
+
+`default-features = false` を必ず指定してください。デフォルトの `app` フィーチャは
+単体ビューア用で、eframe（glow バックエンド）、クリップボード、リング検出、3D
+ビューを取り込みます。
+
+| フィーチャ | 内容 |
+|-----------|------|
+| `app` *（デフォルト）* | `afm_viewer` バイナリ: eframe（glow）、`arboard`、`oignon_frit`、`view3d-glow`、`image` の全コーデック |
+| `view3d-glow` | `afm_files::view3d` — OpenGL の 3D 表面レンダラ（egui_glow のペイントコールバック。ホスト側が eframe の **glow** バックエンドである必要があります） |
+
+```rust
+use afm_files::{AfmImageView, HeightImage};
+
+struct MyApp {
+    afm: AfmImageView,
+}
+
+impl MyApp {
+    fn show_heights(&mut self, heights_nm: Vec<f32>, nx: usize, ny: usize, pixel_nm: f32) {
+        // 行優先: heights_nm[row * nx + col]、row 0 が上端
+        let img = HeightImage::from_pixel_size(nx, ny, heights_nm, pixel_nm, pixel_nm)
+            .expect("nx * ny samples")
+            .with_name("simulation");
+        self.afm.set_image(img); // パン／ズームとプロファイルをリセットし、Z 範囲を自動設定
+        // self.afm.update_image(img); // その場で更新: 表示・Z 範囲・プロファイル線を維持
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui) {
+        self.afm.ui(ui); // ツールバー（Image / Line profile、カラーマップ、Z 範囲）+ パネル
+    }
+}
+```
+
+`AfmImageView::ui` の構成要素 — `colormap_combo`、`z_range_ui`、`image_ui`、
+`profile_ui`、`canvas_ui` — も公開されており、`colormap()`、`z_range()`、
+`set_z_range()`、`profile()`、`set_profile_line()`、`markers()` などのアクセサも
+あります。単体ビューアもこれらを使って組み立てられています。1 つのウィンドウに
+複数のビューを置く場合は `with_id_salt` を使ってください。Nanoscope ファイルは
+`afm_files::parser::load_spm(...)?.to_height_image()` で `HeightImage` に変換できます。
 
 ## 使い方
 

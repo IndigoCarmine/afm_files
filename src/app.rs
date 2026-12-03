@@ -1,13 +1,12 @@
-use crate::analysis::{
-    aspect_error, export_afm_image, export_csv, export_profile_png, line_profile, nice_scale,
-};
-use crate::calibration::{Calibration, CalibrationTable};
-use crate::colormap::{to_color_image, to_rgba_bytes, Colormap};
-use crate::name_filter::NameFilter;
-use crate::parser::{load_spm, ChannelInfo, SpmImage};
-use crate::view3d::{OrbitalCamera, SurfaceRenderer};
-use egui::{TextureHandle, TextureOptions, Vec2};
-use egui_plot::{Line, Plot, PlotPoints, Points, VLine};
+use afm_files::analysis::{aspect_error, export_afm_image};
+use afm_files::calibration::{Calibration, CalibrationTable};
+use afm_files::colormap::{to_color_image, to_rgba_bytes};
+use afm_files::name_filter::NameFilter;
+use afm_files::parser::{load_spm, ChannelInfo, SpmImage};
+use afm_files::view::WARN_RED;
+use afm_files::view3d::{OrbitalCamera, SurfaceRenderer};
+use afm_files::{AfmImageView, Colormap};
+use egui::{TextureHandle, TextureOptions};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -34,9 +33,12 @@ pub struct AfmViewerApp {
     selected: Option<usize>,
     name_filter: String,
 
-    // Loaded image state
+    // Loaded image state. The file's metadata (instrument, calibration,
+    // channels) stays here; the height grid itself is shown — together with
+    // colormap, Z range, pan/zoom, the line profile and the status line — by
+    // the library's reusable viewer widget.
     image: Option<SpmImage>,
-    texture: Option<TextureHandle>,
+    view: AfmImageView,
     load_error: Option<String>,
 
     // Channel selection
@@ -44,15 +46,10 @@ pub struct AfmViewerApp {
     available_channels: Vec<ChannelInfo>,
 
     // Display controls
-    colormap: Colormap,
     flatten_order: Option<u32>,
     smooth_sigma: f32,
     rolling_ball: bool,
     rolling_ball_radius: u32,
-    z_min: f32,
-    z_max: f32,
-    z_data_min: f32,
-    z_data_max: f32,
 
     // Export options
     show_scale_bar: bool,
@@ -66,23 +63,6 @@ pub struct AfmViewerApp {
 
     // Tab
     tab: Tab,
-
-    // Pan / zoom (shared between View and Analysis)
-    zoom: f32,
-    pan: Vec2,
-
-    // Analysis state – fractional image coords [0,1]x[0,1]
-    line_p0: Option<egui::Pos2>,
-    line_p1: Option<egui::Pos2>,
-    drag_target: Option<u8>, // 0=p0, 1=p1
-    profile: Vec<(f32, f32)>,
-    status_msg: String,
-    /// Render `status_msg` as a warning rather than plain text.
-    status_warn: bool,
-
-    // Profile plot markers (distance in nm)
-    plot_marker_a: Option<f64>,
-    plot_marker_b: Option<f64>,
 
     // Image filter (Analysis tab)
     profile_filter: ProfileFilter,
@@ -118,19 +98,14 @@ impl Default for AfmViewerApp {
             selected: None,
             name_filter: String::new(),
             image: None,
-            texture: None,
+            view: AfmImageView::new(),
             load_error: None,
             channel_idx: 0,
             available_channels: vec![],
-            colormap: Colormap::AfmHot,
             flatten_order: Some(2),
             smooth_sigma: 0.0,
             rolling_ball: false,
             rolling_ball_radius: 30,
-            z_min: 0.0,
-            z_max: 1.0,
-            z_data_min: 0.0,
-            z_data_max: 1.0,
             show_scale_bar: true,
             // Loading from disk belongs in `new`, not here: tests construct the
             // app via `Default` and must not touch the user's config file.
@@ -138,16 +113,6 @@ impl Default for AfmViewerApp {
             calibration_draft: None,
             show_calibration_window: false,
             tab: Tab::View,
-            zoom: 1.0,
-            pan: Vec2::ZERO,
-            line_p0: None,
-            line_p1: None,
-            drag_target: None,
-            profile: vec![],
-            status_msg: String::new(),
-            status_warn: false,
-            plot_marker_a: None,
-            plot_marker_b: None,
             profile_filter: ProfileFilter::None,
             filter_sigma: 1.0,
             custom_kernel_str: "1,2,1".to_string(),
@@ -180,31 +145,7 @@ impl AfmViewerApp {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-/// Map a fractional image coordinate to screen space given the image rect and zoom/pan.
-fn frac_to_screen(frac: egui::Pos2, rect: egui::Rect, zoom: f32, pan: Vec2) -> egui::Pos2 {
-    let origin = image_origin(rect, zoom, pan);
-    let size = rect.size() * zoom;
-    egui::pos2(origin.x + frac.x * size.x, origin.y + frac.y * size.y)
-}
-
-/// Map a screen position back to fractional image coordinates.
-fn screen_to_frac(pos: egui::Pos2, rect: egui::Rect, zoom: f32, pan: Vec2) -> egui::Pos2 {
-    let origin = image_origin(rect, zoom, pan);
-    let size = rect.size() * zoom;
-    egui::pos2((pos.x - origin.x) / size.x, (pos.y - origin.y) / size.y)
-}
-
-/// Top-left corner of the (possibly zoomed + panned) image inside `rect`.
-fn image_origin(rect: egui::Rect, zoom: f32, pan: Vec2) -> egui::Pos2 {
-    let cx = rect.center().x + pan.x - rect.width() * zoom * 0.5;
-    let cy = rect.center().y + pan.y - rect.height() * zoom * 0.5;
-    egui::pos2(cx, cy)
-}
-
-/// The app's warning red, shared with the profile-plot markers.
-const WARN_RED: egui::Color32 = egui::Color32::from_rgb(220, 60, 60);
-
-/// Title of the calibration dialog. egui derives the window's `Id` from it, and
+/// Title of the calibration dialog. The window's `Id` is derived from it, and
 /// the tests look the window up by that `Id`, so both sides read it from here
 /// rather than repeating the string and drifting apart.
 const CALIBRATION_WINDOW_TITLE: &str = "Calibration";
@@ -346,13 +287,14 @@ impl AfmViewerApp {
                     &self.custom_kernel,
                 ),
             };
+            let (z_min, z_max) = self.view.z_range();
             let ci = to_color_image(
                 &filtered,
                 img.number_of_lines,
                 img.samps_per_line,
-                self.colormap,
-                self.z_min,
-                self.z_max,
+                self.view.colormap(),
+                z_min,
+                z_max,
             );
             self.analysis_texture =
                 Some(ctx.load_texture("analysis_image", ci, TextureOptions::NEAREST));
@@ -369,54 +311,27 @@ impl AfmViewerApp {
             .filter(|c| !c.is_unity())
     }
 
-    /// Stroke for the frame around the image. Turns red and thickens while an
-    /// instrument calibration is in effect, so a silently rescaled image is
-    /// never mistaken for raw data.
-    fn image_frame_stroke(&self, normal: egui::Stroke) -> egui::Stroke {
-        match self.active_calibration() {
-            Some(_) => egui::Stroke::new(normal.width.max(3.0), WARN_RED),
-            None => normal,
-        }
+    /// Hand a freshly loaded image to the viewer widget and keep its metadata.
+    /// The widget frames the image in red while a non-unity calibration is
+    /// folded into it, so a silently rescaled image is never mistaken for raw
+    /// data.
+    fn install_image(&mut self, img: SpmImage) {
+        self.view.set_image(img.to_height_image());
+        self.view.set_frame_warning(!img.calibration.is_unity());
+        self.image = Some(img);
+        self.image_gen += 1;
     }
 
-    /// Largest size with the sample's true X:Y aspect that fits in a
-    /// `side` x `side` box. Falls back to a square when no image is loaded or
-    /// the extents are degenerate.
-    fn image_display_size(&self, side: f32) -> Vec2 {
-        let side = side.max(1.0);
-        let aspect = self
-            .image
-            .as_ref()
-            .map(|i| i.scan_size_x_nm / i.scan_size_y_nm)
-            .filter(|a| a.is_finite() && *a > 0.0)
-            .unwrap_or(1.0);
-        if aspect >= 1.0 {
-            Vec2::new(side, side / aspect)
-        } else {
-            Vec2::new(side * aspect, side)
-        }
-    }
-
-    /// Set the status line, flagging whether it should read as a warning.
+    /// Set the status line, flagging whether it should read as a warning. The
+    /// line is the viewer widget's, so profile messages and app messages share
+    /// it as before.
     fn set_status(&mut self, (msg, warn): (String, bool)) {
-        self.status_msg = msg;
-        self.status_warn = warn;
+        self.view.set_status(msg, warn);
     }
 
-    /// Render the status line, in the warning colour when it is one. Wrapped,
-    /// because an export note naming the pixel size and the missing factor is
-    /// easily wider than the panel.
+    /// Render the status line, in the warning colour when it is one.
     fn show_status(&self, ui: &mut egui::Ui) {
-        if self.status_msg.is_empty() {
-            return;
-        }
-        let text = egui::RichText::new(&self.status_msg);
-        let text = if self.status_warn {
-            text.color(WARN_RED)
-        } else {
-            text
-        };
-        ui.add(egui::Label::new(text).wrap());
+        self.view.show_status(ui);
     }
 
     /// Note to show after writing or copying an image. Saved images keep the
@@ -470,28 +385,15 @@ impl AfmViewerApp {
         ))
     }
 
-    fn load_file(&mut self, ctx: &egui::Context, idx: usize) {
-        self.load_file_channel(ctx, idx, None);
+    fn load_file(&mut self, idx: usize) {
+        self.load_file_channel(idx, None);
     }
 
-    fn load_file_channel(
-        &mut self,
-        ctx: &egui::Context,
-        idx: usize,
-        channel_override: Option<Option<usize>>,
-    ) {
+    fn load_file_channel(&mut self, idx: usize, channel_override: Option<Option<usize>>) {
         let path = self.files[idx].clone();
         let is_new_file = self.selected != Some(idx);
         self.selected = Some(idx);
         self.load_error = None;
-        self.line_p0 = None;
-        self.line_p1 = None;
-        self.drag_target = None;
-        self.profile = vec![];
-        self.plot_marker_a = None;
-        self.plot_marker_b = None;
-        self.zoom = 1.0;
-        self.pan = Vec2::ZERO;
         self.analysis_texture = None;
         self.analysis_texture_dirty = true;
 
@@ -507,7 +409,7 @@ impl AfmViewerApp {
         match load_spm(&path, self.flatten_order, self.smooth_sigma, channel) {
             Ok(mut img) => {
                 if self.rolling_ball {
-                    img.data = crate::analysis::rolling_ball_subtract(
+                    img.data = afm_files::analysis::rolling_ball_subtract(
                         &img.data,
                         img.samps_per_line,
                         img.number_of_lines,
@@ -519,40 +421,20 @@ impl AfmViewerApp {
                 if let Some(id) = img.instrument_id.clone() {
                     img.apply_calibration(self.calibration.get(&id));
                 }
-                let z_min = img.data.iter().cloned().fold(f32::INFINITY, f32::min);
-                let z_max = img.data.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-                self.z_data_min = z_min;
-                self.z_data_max = z_max;
-                let (disp_min, disp_max) =
-                    crate::analysis::judge_display_range(&img.data, z_min, z_max);
-                self.z_min = disp_min;
-                self.z_max = disp_max;
                 if is_new_file {
                     self.channel_idx = img.channel_idx;
                 }
                 self.available_channels = img.available_channels.clone();
-                self.rebuild_texture(ctx, &img);
-                self.image = Some(img);
-                self.image_gen += 1;
+                // Resets pan/zoom, the profile line and markers, and picks the
+                // Z window from the data.
+                self.install_image(img);
             }
             Err(e) => {
                 self.load_error = Some(e);
                 self.image = None;
-                self.texture = None;
+                self.view.clear_image();
             }
         }
-    }
-
-    fn rebuild_texture(&mut self, ctx: &egui::Context, img: &SpmImage) {
-        let ci = to_color_image(
-            &img.data,
-            img.number_of_lines,
-            img.samps_per_line,
-            self.colormap,
-            self.z_min,
-            self.z_max,
-        );
-        self.texture = Some(ctx.load_texture("afm_image", ci, TextureOptions::NEAREST));
     }
 
     fn scan_folder(&mut self, folder: PathBuf) {
@@ -570,13 +452,13 @@ impl AfmViewerApp {
         self.folder = Some(folder);
         self.selected = None;
         self.image = None;
-        self.texture = None;
+        self.view.clear_image();
         self.load_error = None;
 
-        crate::parser::prefetch_cloud_files(self.files.clone());
+        afm_files::parser::prefetch_cloud_files(self.files.clone());
     }
 
-    fn show_toolbar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    fn show_toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if ui.button("📂 Open Folder").clicked() {
                 if let Some(folder) = rfd::FileDialog::new().pick_folder() {
@@ -587,27 +469,7 @@ impl AfmViewerApp {
             ui.separator();
 
             ui.label("Colormap:");
-            let prev_cmap = self.colormap;
-            egui::ComboBox::from_id_salt("cmap")
-                .selected_text(self.colormap.name())
-                .show_ui(ui, |ui| {
-                    for &cmap in Colormap::ALL {
-                        ui.selectable_value(&mut self.colormap, cmap, cmap.name());
-                    }
-                });
-            if self.colormap != prev_cmap {
-                if let Some(img) = &self.image {
-                    let ci = to_color_image(
-                        &img.data,
-                        img.number_of_lines,
-                        img.samps_per_line,
-                        self.colormap,
-                        self.z_min,
-                        self.z_max,
-                    );
-                    self.texture = Some(ctx.load_texture("afm_image", ci, TextureOptions::NEAREST));
-                }
-            }
+            self.view.colormap_combo(ui);
 
             ui.separator();
 
@@ -631,7 +493,7 @@ impl AfmViewerApp {
                 });
             if self.flatten_order != prev_order {
                 if let Some(idx) = self.selected {
-                    self.load_file(ctx, idx);
+                    self.load_file(idx);
                 }
             }
 
@@ -647,7 +509,7 @@ impl AfmViewerApp {
             );
             if (self.smooth_sigma - prev_sigma).abs() > f32::EPSILON {
                 if let Some(idx) = self.selected {
-                    self.load_file(ctx, idx);
+                    self.load_file(idx);
                 }
             }
 
@@ -665,15 +527,14 @@ impl AfmViewerApp {
             );
             if self.rolling_ball != prev_rb || self.rolling_ball_radius != prev_radius {
                 if let Some(idx) = self.selected {
-                    self.load_file(ctx, idx);
+                    self.load_file(idx);
                 }
             }
 
             ui.separator();
 
             if ui.button("⟳ Reset View").clicked() {
-                self.zoom = 1.0;
-                self.pan = Vec2::ZERO;
+                self.view.reset_view();
             }
 
             ui.separator();
@@ -775,18 +636,18 @@ impl AfmViewerApp {
             self.set_status((format!("Copied file name: {name}"), false));
         }
         if let Some(idx) = to_load {
-            self.load_file(ctx, idx);
+            self.load_file(idx);
         }
     }
 
     // ── View tab ──────────────────────────────────────────────────────────────
 
-    fn show_view_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    fn show_view_tab(&mut self, ui: &mut egui::Ui) {
         if let Some(ref err) = self.load_error.clone() {
             ui.colored_label(egui::Color32::RED, format!("Error: {err}"));
             return;
         }
-        if self.texture.is_none() {
+        if self.view.image().is_none() {
             ui.label("Select a file to view.");
             return;
         }
@@ -796,48 +657,12 @@ impl AfmViewerApp {
         }
 
         // Z range — DragValue allows values outside the data min/max
-        let mut z_changed = false;
         ui.horizontal(|ui| {
-            ui.label("Z min:");
-            let prev = self.z_min;
-            ui.add(
-                egui::DragValue::new(&mut self.z_min)
-                    .speed(0.1)
-                    .suffix(" nm"),
-            );
-            if (self.z_min - prev).abs() > f32::EPSILON {
-                z_changed = true;
-            }
-            ui.label("Z max:");
-            let prev = self.z_max;
-            ui.add(
-                egui::DragValue::new(&mut self.z_max)
-                    .speed(0.1)
-                    .suffix(" nm"),
-            );
-            if (self.z_max - prev).abs() > f32::EPSILON {
-                z_changed = true;
-            }
-            if ui.button("Data Range").clicked() {
-                self.z_min = self.z_data_min;
-                self.z_max = self.z_data_max;
-                z_changed = true;
-            }
+            self.view.z_range_ui(ui);
         });
-        if z_changed {
-            if let Some(img) = &self.image {
-                let ci = to_color_image(
-                    &img.data,
-                    img.number_of_lines,
-                    img.samps_per_line,
-                    self.colormap,
-                    self.z_min,
-                    self.z_max,
-                );
-                self.texture = Some(ctx.load_texture("afm_image", ci, TextureOptions::NEAREST));
-            }
-        }
 
+        let (z_min, z_max) = self.view.z_range();
+        let colormap = self.view.colormap();
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.show_scale_bar, "Scale bar");
             if ui.button("💾 Save Image").clicked() {
@@ -846,20 +671,21 @@ impl AfmViewerApp {
                         .add_filter("PNG", &["png"])
                         .save_file()
                     {
-                        match export_afm_image(
+                        let status = match export_afm_image(
                             &img.data,
                             img.number_of_lines,
                             img.samps_per_line,
-                            self.colormap,
-                            self.z_min,
-                            self.z_max,
+                            colormap,
+                            z_min,
+                            z_max,
                             img.scan_size_x_nm,
                             self.show_scale_bar,
                             &path,
                         ) {
-                            Ok(_) => self.set_status(Self::raw_export_note("Image saved.", img)),
-                            Err(e) => self.set_status((format!("Save error: {e}"), true)),
-                        }
+                            Ok(_) => Self::raw_export_note("Image saved.", img),
+                            Err(e) => (format!("Save error: {e}"), true),
+                        };
+                        self.set_status(status);
                     }
                 }
             }
@@ -869,11 +695,11 @@ impl AfmViewerApp {
                         &img.data,
                         img.number_of_lines,
                         img.samps_per_line,
-                        self.colormap,
-                        self.z_min,
-                        self.z_max,
+                        colormap,
+                        z_min,
+                        z_max,
                     );
-                    match arboard::Clipboard::new() {
+                    let status = match arboard::Clipboard::new() {
                         Ok(mut cb) => {
                             let img_data = arboard::ImageData {
                                 width: img.samps_per_line,
@@ -881,13 +707,13 @@ impl AfmViewerApp {
                                 bytes: std::borrow::Cow::Owned(rgba),
                             };
                             match cb.set_image(img_data) {
-                                Ok(_) => self
-                                    .set_status(Self::raw_export_note("Copied to clipboard.", img)),
-                                Err(e) => self.set_status((format!("Clipboard error: {e}"), true)),
+                                Ok(_) => Self::raw_export_note("Copied to clipboard.", img),
+                                Err(e) => (format!("Clipboard error: {e}"), true),
                             }
                         }
-                        Err(e) => self.set_status((format!("Clipboard error: {e}"), true)),
-                    }
+                        Err(e) => (format!("Clipboard error: {e}"), true),
+                    };
+                    self.set_status(status);
                 }
             }
             if let Some(warn) = self.raw_export_warning() {
@@ -896,77 +722,8 @@ impl AfmViewerApp {
         });
         self.show_status(ui);
 
-        let avail = ui.available_size();
-        let base_side = avail.x.min(avail.y) - 20.0;
-
-        let (response, painter) = ui.allocate_painter(
-            self.image_display_size(base_side),
-            egui::Sense::click_and_drag(),
-        );
-        let rect = response.rect;
-
-        // Pan via drag
-        if response.dragged() {
-            self.pan += response.drag_delta();
-        }
-
-        // Zoom via scroll
-        let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
-        if scroll != 0.0 && response.hovered() {
-            let factor = (1.0 + scroll * 0.001).clamp(0.8, 1.25);
-            if let Some(cursor) = ctx.input(|i| i.pointer.hover_pos()) {
-                // Zoom toward cursor
-                let before = cursor - rect.center().to_vec2() - self.pan;
-                self.zoom = (self.zoom * factor).clamp(0.1, 50.0);
-                self.pan = cursor - rect.center().to_vec2() - before * factor;
-            } else {
-                self.zoom = (self.zoom * factor).clamp(0.1, 50.0);
-            }
-        }
-
-        // Draw image
-        if let Some(ref tex) = self.texture {
-            let origin = image_origin(rect, self.zoom, self.pan);
-            let size = rect.size() * self.zoom;
-            let img_rect = egui::Rect::from_min_size(origin, size);
-            painter.image(
-                tex.id(),
-                img_rect,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                egui::Color32::WHITE,
-            );
-        }
-
-        // Border around image area — red while an XY calibration is applied.
-        painter.rect_stroke(
-            rect,
-            0.0,
-            self.image_frame_stroke(egui::Stroke::new(1.0_f32, egui::Color32::BLACK)),
-            egui::StrokeKind::Inside,
-        );
-
-        // Scale bar
-        if let Some(ref img) = self.image {
-            let bar_nm = nice_scale(img.scan_size_x_nm / 5.0);
-            let bar_frac = bar_nm / img.scan_size_x_nm;
-            let bar_px = bar_frac * rect.width() * self.zoom;
-            let bar_y = rect.max.y - 12.0;
-            let bar_x0 = rect.min.x + 10.0;
-            painter.line_segment(
-                [
-                    egui::pos2(bar_x0, bar_y),
-                    egui::pos2(bar_x0 + bar_px, bar_y),
-                ],
-                egui::Stroke::new(3.0_f32, egui::Color32::WHITE),
-            );
-            painter.text(
-                egui::pos2(bar_x0 + bar_px + 4.0, bar_y),
-                egui::Align2::LEFT_CENTER,
-                format!("{bar_nm:.0} nm"),
-                egui::FontId::proportional(12.0),
-                egui::Color32::WHITE,
-            );
-        }
+        // The image itself: pan/zoom, frame and scale bar live in the widget.
+        self.view.image_ui(ui);
     }
 
     // ── Calibration dialog ────────────────────────────────────────────────────
@@ -1000,6 +757,7 @@ impl AfmViewerApp {
         let mut open = true;
 
         egui::Window::new(CALIBRATION_WINDOW_TITLE)
+            .id(egui::Id::unique(CALIBRATION_WINDOW_TITLE))
             .open(&mut open)
             .default_width(420.0)
             .show(ctx, |ui| {
@@ -1132,7 +890,7 @@ impl AfmViewerApp {
             });
             // Re-read the file so the new factors are folded into the image.
             if let Some(idx) = self.selected {
-                self.load_file(ctx, idx);
+                self.load_file(idx);
             }
         }
         // Keep the draft for as long as the window stays open; dropping it on
@@ -1142,385 +900,13 @@ impl AfmViewerApp {
 
     // ── Height Analysis tab ───────────────────────────────────────────────────
 
-    fn show_analysis_tab(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
-        if self.texture.is_none() || self.image.is_none() {
+    fn show_analysis_tab(&mut self, ui: &mut egui::Ui) {
+        if self.view.image().is_none() || self.image.is_none() {
             ui.label("Select a file first.");
             return;
         }
-
-        ui.horizontal(|ui| {
-            ui.label("Click: set start/end. Drag handles to adjust.");
-            if ui.button("Clear Line").clicked() {
-                self.line_p0 = None;
-                self.line_p1 = None;
-                self.drag_target = None;
-                self.profile = vec![];
-                self.set_status((String::new(), false));
-            }
-            self.show_status(ui);
-        });
-
-        let avail = ui.available_size();
-        let image_side = (avail.x * 0.5).min(avail.y - 60.0);
-        let ctx = ui.ctx().clone();
-
-        ui.horizontal(|ui| {
-            // ── image panel ──────────────────────────────────────────────────
-            let (response, painter) = ui.allocate_painter(
-                self.image_display_size(image_side),
-                egui::Sense::click_and_drag(),
-            );
-            let rect = response.rect;
-
-            // Pan
-            if response.dragged() && self.drag_target.is_none() {
-                self.pan += response.drag_delta();
-            }
-
-            // Zoom
-            let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0 && response.hovered() {
-                let factor = (1.0 + scroll * 0.001).clamp(0.8, 1.25);
-                if let Some(cursor) = ctx.input(|i| i.pointer.hover_pos()) {
-                    let before = cursor - rect.center().to_vec2() - self.pan;
-                    self.zoom = (self.zoom * factor).clamp(0.1, 50.0);
-                    self.pan = cursor - rect.center().to_vec2() - before * factor;
-                } else {
-                    self.zoom = (self.zoom * factor).clamp(0.1, 50.0);
-                }
-            }
-
-            // Draw image
-            if let Some(ref tex) = self.texture {
-                let origin = image_origin(rect, self.zoom, self.pan);
-                let size = rect.size() * self.zoom;
-                let img_rect = egui::Rect::from_min_size(origin, size);
-                painter.image(
-                    tex.id(),
-                    img_rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    egui::Color32::WHITE,
-                );
-            }
-
-            // Border around image area — red while an XY calibration is applied.
-            painter.rect_stroke(
-                rect,
-                0.0,
-                self.image_frame_stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_gray(100))),
-                egui::StrokeKind::Outside,
-            );
-
-            // ── handle drag start ────────────────────────────────────────────
-            const HANDLE_R: f32 = 7.0;
-            const GRAB_R: f32 = 14.0;
-
-            if response.drag_started() {
-                if let Some(pos) = response.interact_pointer_pos() {
-                    let mut target: Option<u8> = None;
-                    if let Some(p0) = self.line_p0 {
-                        let sp0 = frac_to_screen(p0, rect, self.zoom, self.pan);
-                        if (pos - sp0).length() < GRAB_R {
-                            target = Some(0);
-                        }
-                    }
-                    if target.is_none() {
-                        if let Some(p1) = self.line_p1 {
-                            let sp1 = frac_to_screen(p1, rect, self.zoom, self.pan);
-                            if (pos - sp1).length() < GRAB_R {
-                                target = Some(1);
-                            }
-                        }
-                    }
-                    self.drag_target = target;
-                }
-            }
-
-            // ── handle drag ──────────────────────────────────────────────────
-            if response.dragged() {
-                if let Some(target) = self.drag_target {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        let frac = screen_to_frac(pos, rect, self.zoom, self.pan);
-                        let frac = egui::pos2(frac.x.clamp(0.0, 1.0), frac.y.clamp(0.0, 1.0));
-                        match target {
-                            0 => self.line_p0 = Some(frac),
-                            _ => self.line_p1 = Some(frac),
-                        }
-                        // Recompute profile on every drag step
-                        if let (Some(p0), Some(p1), Some(ref img)) =
-                            (self.line_p0, self.line_p1, &self.image)
-                        {
-                            self.profile = line_profile(img, (p0.x, p0.y), (p1.x, p1.y));
-                        }
-                    }
-                }
-            }
-
-            if response.drag_stopped() {
-                self.drag_target = None;
-            }
-
-            // ── click to set points (only when not dragging a handle) ────────
-            if response.clicked() && self.drag_target.is_none() {
-                if let Some(pos) = response.interact_pointer_pos() {
-                    // Ignore click if it landed on an existing handle
-                    let on_p0 = self
-                        .line_p0
-                        .map(|p| {
-                            (pos - frac_to_screen(p, rect, self.zoom, self.pan)).length() < GRAB_R
-                        })
-                        .unwrap_or(false);
-                    let on_p1 = self
-                        .line_p1
-                        .map(|p| {
-                            (pos - frac_to_screen(p, rect, self.zoom, self.pan)).length() < GRAB_R
-                        })
-                        .unwrap_or(false);
-
-                    if !on_p0 && !on_p1 {
-                        let frac = screen_to_frac(pos, rect, self.zoom, self.pan);
-                        let frac = egui::pos2(frac.x.clamp(0.0, 1.0), frac.y.clamp(0.0, 1.0));
-                        if self.line_p0.is_none() || self.line_p1.is_some() {
-                            self.line_p0 = Some(frac);
-                            self.line_p1 = None;
-                            self.profile = vec![];
-                            self.set_status(("Start set. Click for end.".to_string(), false));
-                        } else {
-                            self.line_p1 = Some(frac);
-                            if let (Some(p0), Some(ref img)) = (self.line_p0, &self.image) {
-                                self.profile = line_profile(img, (p0.x, p0.y), (frac.x, frac.y));
-                            }
-                            self.set_status((
-                                format!("{} profile points", self.profile.len()),
-                                false,
-                            ));
-                        }
-                    }
-                }
-            }
-
-            // ── cursor hint near handles ─────────────────────────────────────
-            if let Some(cursor) = ctx.input(|i| i.pointer.hover_pos()) {
-                let near_handle = [self.line_p0, self.line_p1].iter().any(|opt| {
-                    opt.map(|p| {
-                        (cursor - frac_to_screen(p, rect, self.zoom, self.pan)).length() < GRAB_R
-                    })
-                    .unwrap_or(false)
-                });
-                if near_handle && rect.contains(cursor) {
-                    ctx.set_cursor_icon(egui::CursorIcon::Grab);
-                }
-            }
-
-            // ── draw overlay ─────────────────────────────────────────────────
-            if let Some(p0) = self.line_p0 {
-                let sp0 = frac_to_screen(p0, rect, self.zoom, self.pan);
-                if let Some(p1) = self.line_p1 {
-                    let sp1 = frac_to_screen(p1, rect, self.zoom, self.pan);
-                    painter
-                        .line_segment([sp0, sp1], egui::Stroke::new(2.0_f32, egui::Color32::WHITE));
-                    // p1 = red
-                    painter.circle_filled(sp1, HANDLE_R, egui::Color32::RED);
-                    painter.circle_stroke(
-                        sp1,
-                        HANDLE_R,
-                        egui::Stroke::new(1.5_f32, egui::Color32::WHITE),
-                    );
-                }
-                // p0 = green
-                painter.circle_filled(sp0, HANDLE_R, egui::Color32::GREEN);
-                painter.circle_stroke(
-                    sp0,
-                    HANDLE_R,
-                    egui::Stroke::new(1.5_f32, egui::Color32::WHITE),
-                );
-            }
-
-            // ── cross-section plot ───────────────────────────────────────────
-            ui.vertical(|ui| {
-                if !self.profile.is_empty() {
-                    let profile = self.profile.clone();
-
-                    // Helper: interpolate height at a given x (nm) from profile
-                    let interp_height = |x_nm: f64| -> f64 {
-                        let x = x_nm as f32;
-                        if let Some(i) = profile.iter().position(|&(d, _)| d >= x) {
-                            if i == 0 {
-                                return profile[0].1 as f64;
-                            }
-                            let (d0, h0) = profile[i - 1];
-                            let (d1, h1) = profile[i];
-                            let t = if (d1 - d0).abs() < f32::EPSILON {
-                                0.0_f32
-                            } else {
-                                (x - d0) / (d1 - d0)
-                            };
-                            (h0 + t * (h1 - h0)) as f64
-                        } else {
-                            profile.last().map(|&(_, h)| h as f64).unwrap_or(0.0)
-                        }
-                    };
-
-                    let ma = self.plot_marker_a;
-                    let mb = self.plot_marker_b;
-                    let ma_h = ma.map(interp_height);
-                    let mb_h = mb.map(interp_height);
-
-                    let curve: PlotPoints =
-                        profile.iter().map(|&(d, h)| [d as f64, h as f64]).collect();
-
-                    let plot_resp = Plot::new("profile_plot")
-                        .width(avail.x * 0.45)
-                        .height(image_side - 80.0)
-                        .x_axis_label("Distance (nm)")
-                        .y_axis_label("Height (nm)")
-                        .allow_zoom(false)
-                        .allow_scroll(false)
-                        .allow_drag(false)
-                        .show(ui, |plot_ui| {
-                            plot_ui.line(Line::new("Height", curve));
-
-                            if let Some(xa) = ma {
-                                plot_ui.vline(
-                                    VLine::new("A", xa)
-                                        .color(egui::Color32::from_rgb(50, 130, 255))
-                                        .width(1.5_f32),
-                                );
-                            }
-                            if let Some(xb) = mb {
-                                plot_ui.vline(
-                                    VLine::new("B", xb)
-                                        .color(egui::Color32::from_rgb(220, 60, 60))
-                                        .width(1.5_f32),
-                                );
-                            }
-
-                            if let (Some(xa), Some(ha)) = (ma, ma_h) {
-                                plot_ui.points(
-                                    Points::new("A", vec![[xa, ha]])
-                                        .radius(5.0_f32)
-                                        .color(egui::Color32::from_rgb(50, 130, 255)),
-                                );
-                            }
-                            if let (Some(xb), Some(hb)) = (mb, mb_h) {
-                                plot_ui.points(
-                                    Points::new("B", vec![[xb, hb]])
-                                        .radius(5.0_f32)
-                                        .color(egui::Color32::from_rgb(220, 60, 60)),
-                                );
-                            }
-
-                            if let (Some(xa), Some(ha), Some(xb), Some(hb)) = (ma, ma_h, mb, mb_h) {
-                                plot_ui.line(
-                                    Line::new("A-B", vec![[xa, ha], [xb, hb]])
-                                        .color(egui::Color32::from_rgba_premultiplied(
-                                            200, 200, 200, 160,
-                                        ))
-                                        .width(1.0_f32),
-                                );
-                            }
-
-                            plot_ui.pointer_coordinate()
-                        });
-
-                    // Left-click → set A then B alternately
-                    if plot_resp.response.clicked() {
-                        if let Some(coord) = plot_resp.inner {
-                            let x = coord.x;
-                            if self.plot_marker_a.is_none() || self.plot_marker_b.is_some() {
-                                self.plot_marker_a = Some(x);
-                                self.plot_marker_b = None;
-                            } else {
-                                self.plot_marker_b = Some(x);
-                            }
-                        }
-                    }
-                    // Right-click → clear
-                    if plot_resp.response.secondary_clicked() {
-                        self.plot_marker_a = None;
-                        self.plot_marker_b = None;
-                    }
-
-                    // ── Difference readout ────────────────────────────────────
-                    egui::Frame::group(ui.style())
-                        .inner_margin(egui::Margin::same(8))
-                        .show(ui, |ui| match (ma, ma_h, mb, mb_h) {
-                            (Some(xa), Some(ha), Some(xb), Some(hb)) => {
-                                let dx = xb - xa;
-                                let dh = hb - ha;
-                                ui.horizontal(|ui| {
-                                    ui.colored_label(
-                                        egui::Color32::from_rgb(80, 160, 255),
-                                        format!("A  {xa:.2} nm,  {ha:.3} nm"),
-                                    );
-                                    ui.label("→");
-                                    ui.colored_label(
-                                        egui::Color32::from_rgb(240, 80, 80),
-                                        format!("B  {xb:.2} nm,  {hb:.3} nm"),
-                                    );
-                                });
-                                ui.separator();
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(format!("ΔD = {dx:+.2} nm"))
-                                            .size(14.0)
-                                            .strong(),
-                                    );
-                                    ui.add_space(16.0);
-                                    ui.label(
-                                        egui::RichText::new(format!("ΔH = {dh:+.3} nm"))
-                                            .size(14.0)
-                                            .strong(),
-                                    );
-                                });
-                            }
-                            (Some(xa), Some(ha), None, _) => {
-                                ui.colored_label(
-                                    egui::Color32::from_rgb(80, 160, 255),
-                                    format!("A  {xa:.2} nm,  {ha:.3} nm"),
-                                );
-                                ui.label("← click to set B");
-                            }
-                            _ => {
-                                ui.label("Click the plot → A, click again → B");
-                                ui.label("Right-click to clear");
-                            }
-                        });
-
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        if ui.button("Save CSV").clicked() {
-                            if let Some(path) = rfd::FileDialog::new()
-                                .add_filter("CSV", &["csv"])
-                                .save_file()
-                            {
-                                match export_csv(&self.profile, &path) {
-                                    Ok(_) => self.set_status(("CSV saved.".to_string(), false)),
-                                    Err(e) => self.set_status((format!("CSV error: {e}"), true)),
-                                }
-                            }
-                        }
-                        if ui.button("Save PNG").clicked() {
-                            if let Some(path) = rfd::FileDialog::new()
-                                .add_filter("PNG", &["png"])
-                                .save_file()
-                            {
-                                match export_profile_png(&self.profile, &path) {
-                                    Ok(_) => self.set_status(("PNG saved.".to_string(), false)),
-                                    Err(e) => self.set_status((format!("PNG error: {e}"), true)),
-                                }
-                            }
-                        }
-                        if ui.button("Clear Markers").clicked() {
-                            self.plot_marker_a = None;
-                            self.plot_marker_b = None;
-                        }
-                    });
-                } else {
-                    ui.label("(No profile)");
-                }
-            });
-        });
+        // Line profile, A/B markers and CSV/PNG export: the library widget.
+        self.view.profile_ui(ui);
     }
 
     // ── Analysis (Image Filter) tab ───────────────────────────────────────────
@@ -1611,13 +997,14 @@ impl AfmViewerApp {
                         .add_filter("PNG", &["png"])
                         .save_file()
                     {
+                        let (z_min, z_max) = self.view.z_range();
                         match export_afm_image(
                             &filtered,
                             img.number_of_lines,
                             img.samps_per_line,
-                            self.colormap,
-                            self.z_min,
-                            self.z_max,
+                            self.view.colormap(),
+                            z_min,
+                            z_max,
                             img.scan_size_x_nm,
                             self.show_scale_bar,
                             &path,
@@ -1646,63 +1033,15 @@ impl AfmViewerApp {
         let avail = ui.available_size();
         let side = avail.x.min(avail.y) - 20.0;
 
-        let (response, painter) =
-            ui.allocate_painter(self.image_display_size(side), egui::Sense::click_and_drag());
-        let rect = response.rect;
-
-        if response.dragged() {
-            self.pan += response.drag_delta();
-        }
-        let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
-        if scroll != 0.0 && response.hovered() {
-            let factor = (1.0 + scroll * 0.001).clamp(0.8, 1.25);
-            if let Some(cursor) = ctx.input(|i| i.pointer.hover_pos()) {
-                let before = cursor - rect.center().to_vec2() - self.pan;
-                self.zoom = (self.zoom * factor).clamp(0.1, 50.0);
-                self.pan = cursor - rect.center().to_vec2() - before * factor;
-            } else {
-                self.zoom = (self.zoom * factor).clamp(0.1, 50.0);
-            }
-        }
-
-        if let Some(ref tex) = self.analysis_texture {
-            let origin = image_origin(rect, self.zoom, self.pan);
-            let size = rect.size() * self.zoom;
-            painter.image(
-                tex.id(),
-                egui::Rect::from_min_size(origin, size),
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                egui::Color32::WHITE,
-            );
-        }
-
-        painter.rect_stroke(
-            rect,
-            0.0,
-            self.image_frame_stroke(egui::Stroke::new(5.0_f32, egui::Color32::BLACK)),
+        // Same pan/zoom as the View and Height Analysis tabs.
+        let tex = self.analysis_texture.as_ref().map(|t| t.id());
+        self.view.canvas_ui(
+            ui,
+            side,
+            tex,
+            egui::Stroke::new(5.0_f32, egui::Color32::BLACK),
             egui::StrokeKind::Inside,
         );
-
-        if let Some(ref img) = self.image {
-            let bar_nm = nice_scale(img.scan_size_x_nm / 5.0);
-            let bar_px = (bar_nm / img.scan_size_x_nm) * rect.width() * self.zoom;
-            let bar_y = rect.max.y - 12.0;
-            let bar_x0 = rect.min.x + 10.0;
-            painter.line_segment(
-                [
-                    egui::pos2(bar_x0, bar_y),
-                    egui::pos2(bar_x0 + bar_px, bar_y),
-                ],
-                egui::Stroke::new(3.0_f32, egui::Color32::WHITE),
-            );
-            painter.text(
-                egui::pos2(bar_x0 + bar_px + 4.0, bar_y),
-                egui::Align2::LEFT_CENTER,
-                format!("{bar_nm:.0} nm"),
-                egui::FontId::proportional(12.0),
-                egui::Color32::WHITE,
-            );
-        }
     }
 
     fn show_view3d_tab(&mut self, ui: &mut egui::Ui) {
@@ -1731,7 +1070,7 @@ impl AfmViewerApp {
         });
         ui.horizontal(|ui| {
             ui.label("Drag: orbit · Right-drag / Shift-drag: pan · Scroll: zoom");
-            if !self.status_msg.is_empty() {
+            if !self.view.status().0.is_empty() {
                 ui.separator();
                 self.show_status(ui);
             }
@@ -1766,22 +1105,21 @@ impl AfmViewerApp {
         let renderer = self.renderer.clone().unwrap();
 
         // Rebuild the mesh only when an input it depends on has changed.
+        let colormap = self.view.colormap();
+        let (z_min, z_max) = self.view.z_range();
         let key = (
             self.image_gen,
-            self.colormap,
-            self.z_min.to_bits(),
-            self.z_max.to_bits(),
+            colormap,
+            z_min.to_bits(),
+            z_max.to_bits(),
             self.z_exaggeration.to_bits(),
         );
         if self.mesh_key != Some(key) {
-            if let Some(ref img) = self.image {
-                renderer.lock().unwrap().set_mesh(
-                    img,
-                    self.colormap,
-                    self.z_min,
-                    self.z_max,
-                    self.z_exaggeration,
-                );
+            if let Some(img) = self.view.image() {
+                renderer
+                    .lock()
+                    .unwrap()
+                    .set_mesh(img, colormap, z_min, z_max, self.z_exaggeration);
                 self.mesh_key = Some(key);
             }
         }
@@ -1855,23 +1193,19 @@ impl AfmViewerApp {
     }
 }
 
-impl eframe::App for AfmViewerApp {
-    // Required by eframe 0.34 — our actual logic lives in `update`.
-    fn ui(&mut self, _ui: &mut egui::Ui, _frame: &mut eframe::Frame) {}
-
-    // egui 0.34 deprecated the top-level `Panel::show(ctx, ...)` in favor of
-    // `show_inside()`, but as of this version there is no non-deprecated way
-    // to attach a panel directly to the `Context` at the root of the frame
-    // (egui's own internals still implement `show()` this way).
-    #[allow(deprecated)]
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::Panel::top("toolbar").show(ctx, |ui| {
-            self.show_toolbar(ui, ctx);
+impl AfmViewerApp {
+    /// The whole window, laid out inside the root `Ui` that eframe 0.37 hands
+    /// to `App::ui`. Split out so tests can drive a full frame without an
+    /// `eframe::Frame`.
+    fn show_root(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
+        egui::Panel::top("toolbar").show(ui, |ui| {
+            self.show_toolbar(ui);
         });
 
         egui::Panel::left("file_panel")
             .min_size(200.0)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.heading("Files");
                 if let Some(ref folder) = self.folder.clone() {
                     ui.small(folder.to_string_lossy().as_ref());
@@ -1882,7 +1216,7 @@ impl eframe::App for AfmViewerApp {
 
         self.show_calibration_window(ctx);
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
                 if ui.selectable_label(self.tab == Tab::View, "View").clicked() {
                     self.tab = Tab::View;
@@ -1912,18 +1246,24 @@ impl eframe::App for AfmViewerApp {
             ui.separator();
 
             match self.tab {
-                Tab::View => self.show_view_tab(ui, ctx),
-                Tab::HeightAnalysis => self.show_analysis_tab(ui, ctx),
+                Tab::View => self.show_view_tab(ui),
+                Tab::HeightAnalysis => self.show_analysis_tab(ui),
                 Tab::Analysis => self.show_filter_tab(ui, ctx),
                 Tab::View3D => self.show_view3d_tab(ui),
                 Tab::Rings => {
                     let current = self.selected.and_then(|i| self.files.get(i)).cloned();
                     let cal = self.active_calibration();
                     self.rings
-                        .show(ui, ctx, current.as_deref(), cal, self.colormap);
+                        .show(ui, ctx, current.as_deref(), cal, self.view.colormap());
                 }
             }
         });
+    }
+}
+
+impl eframe::App for AfmViewerApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show_root(ui);
     }
 
     fn on_exit(&mut self, gl: Option<&glow::Context>) {
@@ -1953,46 +1293,31 @@ mod tests {
         }
     }
 
-    #[test]
-    fn image_display_size_is_square_without_an_image() {
-        let app = AfmViewerApp::default();
-        assert_eq!(app.image_display_size(400.0), egui::vec2(400.0, 400.0));
+    fn calibrated(cal: Calibration) -> SpmImage {
+        let mut img = image_with_extents(1000.0, 1000.0);
+        img.apply_calibration(cal);
+        img
     }
 
     #[test]
-    fn image_display_size_matches_the_true_aspect_and_fits_the_box() {
-        for (x_nm, y_nm) in [(1000.0, 1000.0), (1000.0, 1200.0), (1200.0, 1000.0)] {
-            let app = AfmViewerApp {
-                image: Some(image_with_extents(x_nm, y_nm)),
-                ..Default::default()
-            };
-            let size = app.image_display_size(400.0);
-            assert!(
-                size.x <= 400.0 + 1e-3 && size.y <= 400.0 + 1e-3,
-                "{x_nm}x{y_nm} overflowed the box: {size:?}"
-            );
-            // One axis must touch the box, or the fit is not maximal.
-            assert!(
-                (size.x - 400.0).abs() < 1e-3 || (size.y - 400.0).abs() < 1e-3,
-                "{x_nm}x{y_nm} did not fill the box: {size:?}"
-            );
-            assert!(
-                ((size.x / size.y) - (x_nm / y_nm)).abs() < 1e-4,
-                "{x_nm}x{y_nm} aspect mismatch: {size:?}"
-            );
-        }
+    fn installed_image_reaches_the_viewer_at_its_true_aspect() {
+        let mut app = AfmViewerApp::default();
+        app.install_image(image_with_extents(1000.0, 1200.0));
+        let shown = app.view.image().expect("viewer should hold the image");
+        assert_eq!((shown.nx, shown.ny), (2, 2));
+        assert_eq!(shown.scan_size_y_nm, 1200.0);
+        let size = app.view.image_display_size(400.0);
+        assert!(((size.x / size.y) - (1000.0 / 1200.0)).abs() < 1e-4);
     }
 
     #[test]
     fn frame_turns_red_only_while_a_non_unity_calibration_is_applied() {
         let black = egui::Stroke::new(1.0_f32, egui::Color32::BLACK);
 
-        let mut app = AfmViewerApp {
-            image: Some(image_with_extents(1000.0, 1000.0)),
-            ..Default::default()
-        };
+        let mut app = AfmViewerApp::default();
+        app.install_image(image_with_extents(1000.0, 1000.0));
         assert!(app.active_calibration().is_none());
-        assert_eq!(app.image_frame_stroke(black).color, egui::Color32::BLACK);
+        assert_eq!(app.view.frame_stroke(black).color, egui::Color32::BLACK);
         assert!(app.calibration_summary().is_none());
 
         let cal = Calibration {
@@ -2000,37 +1325,34 @@ mod tests {
             y: 1.2,
             z: 1.0,
         };
-        app.image.as_mut().unwrap().apply_calibration(cal);
+        app.install_image(calibrated(cal));
         assert_eq!(app.active_calibration(), Some(cal));
-        let stroke = app.image_frame_stroke(black);
+        let stroke = app.view.frame_stroke(black);
         assert_eq!(stroke.color, WARN_RED);
         assert!(stroke.width >= 3.0, "red frame should be thicker");
         let summary = app.calibration_summary().expect("summary while calibrated");
         assert!(summary.contains("10396jvlr"), "{summary}");
 
         // Exactly 1.0 on both axes is not a warning.
-        app.image
-            .as_mut()
-            .unwrap()
-            .apply_calibration(Calibration::UNITY);
+        app.install_image(calibrated(Calibration::UNITY));
         assert!(app.active_calibration().is_none());
+        assert_eq!(app.view.frame_stroke(black).color, egui::Color32::BLACK);
 
         // A Z-only factor changes nothing about the picture's shape, but it
         // still rescales every height, so it must go red too.
-        app.image.as_mut().unwrap().apply_calibration(Calibration {
+        app.install_image(calibrated(Calibration {
             x: 1.0,
             y: 1.0,
             z: 0.9,
-        });
+        }));
         assert!(app.active_calibration().is_some());
-        assert_eq!(app.image_frame_stroke(black).color, WARN_RED);
+        assert_eq!(app.view.frame_stroke(black).color, WARN_RED);
         let summary = app.calibration_summary().expect("summary while calibrated");
         assert!(summary.contains("Z×0.9000"), "{summary}");
     }
 
     /// Drive the calibration dialog through a real frame and report the rect
     /// egui gave its window, or `None` when it was not shown.
-    #[allow(deprecated)] // `Context::run` — same as in the file-panel test below.
     fn run_calibration_window(app: &mut AfmViewerApp) -> Option<egui::Rect> {
         let ctx = egui::Context::default();
         let input = egui::RawInput {
@@ -2040,8 +1362,9 @@ mod tests {
             )),
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| app.show_calibration_window(ctx));
-        ctx.memory(|m| m.area_rect(egui::Id::new(CALIBRATION_WINDOW_TITLE)))
+        ctx.run_pass(input, |ctx| app.show_calibration_window(ctx))
+            .drop_without_applying_deltas();
+        ctx.memory(|m| m.area_rect(egui::Id::unique(CALIBRATION_WINDOW_TITLE)))
     }
 
     #[test]
@@ -2199,10 +1522,10 @@ mod tests {
     fn status_warning_flag_does_not_leak_into_the_next_message() {
         let mut app = AfmViewerApp::default();
         app.set_status(("Save error: nope".to_string(), true));
-        assert!(app.status_warn);
+        assert!(app.view.status().1);
         app.set_status(("CSV saved.".to_string(), false));
         assert!(
-            !app.status_warn,
+            !app.view.status().1,
             "a plain message must not inherit the warning colour"
         );
     }
@@ -2221,16 +1544,10 @@ mod tests {
     }
 
     /// Render the View tab for one frame and return the rects it painted.
-    #[allow(deprecated)] // `Context::run` — same as in the file-panel test below.
     fn run_view_tab(img: SpmImage) -> Vec<egui::epaint::RectShape> {
         let ctx = egui::Context::default();
-        let mut app = AfmViewerApp {
-            z_min: 0.0,
-            z_max: 1.0,
-            ..Default::default()
-        };
-        app.rebuild_texture(&ctx, &img);
-        app.image = Some(img);
+        let mut app = AfmViewerApp::default();
+        app.install_image(img);
 
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -2239,14 +1556,16 @@ mod tests {
             )),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.show_view_tab(ui, ctx));
+        let out = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| app.show_view_tab(ui));
         });
 
         let mut rects = Vec::new();
         for clipped in &out.shapes {
             collect_rects(&clipped.shape, &mut rects);
         }
+        // No renderer here to apply the texture uploads to.
+        out.drop_without_applying_deltas();
         rects
     }
 
@@ -2294,7 +1613,6 @@ mod tests {
     /// A panel takes the size of its contents, so a filter row that is even a
     /// few pixels too wide pushes the divider further right on *every* frame.
     #[test]
-    #[allow(deprecated)] // `Panel::show` — same as in `update`.
     fn filter_row_does_not_widen_the_file_panel() {
         let ctx = egui::Context::default();
         let mut app = AfmViewerApp {
@@ -2314,16 +1632,21 @@ mod tests {
                     )),
                     ..Default::default()
                 };
-                let _ = ctx.run(input, |ctx| {
+                let mut panel_id = None;
+                ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
                     egui::Panel::left("file_panel")
                         .min_size(200.0)
-                        .show(ctx, |ui| {
-                            app.show_file_list(ui, ctx);
+                        .show(ui, |ui| {
+                            app.show_file_list(ui, &ctx);
                         });
-                });
-                egui::containers::PanelState::load(&ctx, egui::Id::new("file_panel"))
+                    // Panels are keyed on their parent `Ui` since egui 0.37.
+                    panel_id = Some(ui.scope_id().with("file_panel"));
+                })
+                .drop_without_applying_deltas();
+                egui::containers::PanelState::load(&ctx, panel_id.expect("frame ran"))
                     .expect("panel was shown")
-                    .rect
+                    .outer_rect
                     .width()
             })
             .collect();
@@ -2332,5 +1655,41 @@ mod tests {
             widths[1..].iter().all(|w| *w == widths[1]),
             "file panel width drifted across frames: {widths:?}"
         );
+    }
+
+    /// Every tab, laid out in the full window for a couple of frames with an
+    /// image loaded: catches layout/API panics that unit tests of the pieces
+    /// would miss.
+    #[test]
+    fn every_tab_renders_a_full_frame_with_an_image() {
+        let mut app = AfmViewerApp::default();
+        let mut img = image_with_extents(1000.0, 1200.0);
+        img.data = vec![0.0, 1.0, 2.0, 3.0];
+        app.install_image(img);
+        app.view
+            .set_profile_line(egui::pos2(0.1, 0.1), egui::pos2(0.9, 0.9));
+        assert!(!app.view.profile().is_empty());
+
+        let ctx = egui::Context::default();
+        for tab in [
+            Tab::View,
+            Tab::HeightAnalysis,
+            Tab::Analysis,
+            Tab::View3D,
+            Tab::Rings,
+        ] {
+            app.tab = tab;
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 800.0),
+                    )),
+                    ..Default::default()
+                };
+                ctx.run_ui(input, |ui| app.show_root(ui))
+                    .drop_without_applying_deltas();
+            }
+        }
     }
 }

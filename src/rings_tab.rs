@@ -1,10 +1,10 @@
 //! "Rings" tab: ring (toroid) detection with oignon_frit — pick candidates with several methods, reject by a
 //! sensitivity threshold and by hand, then refine (centre fit + shape fit) and look at the diameters.
 
-use crate::calibration::Calibration;
-use crate::colormap::{to_color_image, to_rgba_bytes, Colormap};
 use crate::imagej::{self, Roi};
-use crate::parser::load_spm_channels;
+use afm_files::calibration::Calibration;
+use afm_files::colormap::{to_color_image, to_rgba_bytes, Colormap};
+use afm_files::parser::load_spm_channels;
 use egui::{Color32, Key, Pos2, Stroke, TextureHandle, TextureOptions, Vec2};
 use egui_plot::{Bar, BarChart, Plot};
 use oignon_frit::ensemble::{self, PickParams, PickResult, Progress, Scale};
@@ -231,7 +231,7 @@ impl Tune {
         let data: Vec<f32> = self.zs.data.iter().map(|&v| v as f32).collect();
         let lo = data.iter().cloned().fold(f32::INFINITY, f32::min);
         let hi = data.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-        self.z_range = crate::analysis::judge_display_range(&data, lo, hi);
+        self.z_range = afm_files::analysis::judge_display_range(&data, lo, hi);
         self.texture = None;
     }
 
@@ -792,11 +792,10 @@ impl RingsTab {
         self.poll_job();
         egui::Panel::left("rings_controls")
             .min_size(250.0)
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.controls(ui, ctx, current, cal));
             });
-        egui::CentralPanel::default()
-            .show_inside(ui, |ui| self.image_and_results(ui, ctx, colormap));
+        egui::CentralPanel::default().show(ui, |ui| self.image_and_results(ui, ctx, colormap));
     }
 
     fn controls(

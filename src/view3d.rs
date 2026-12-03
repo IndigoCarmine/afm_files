@@ -13,7 +13,7 @@
 //! the camera never rolls about its own view axis.
 
 use crate::colormap::Colormap;
-use crate::parser::SpmImage;
+use crate::height_image::HeightImage;
 use egui::Vec2;
 use glam::{Mat4, Quat, Vec3};
 use glow::HasContext as _;
@@ -209,7 +209,7 @@ impl SurfaceRenderer {
     /// The actual GL upload happens later in `paint`.
     pub fn set_mesh(
         &mut self,
-        img: &SpmImage,
+        img: &HeightImage,
         cmap: Colormap,
         z_color_min: f32,
         z_color_max: f32,
@@ -460,14 +460,14 @@ unsafe fn link_program(
 /// near-flat relative to its lateral extent), while vertex colors use the same
 /// `[z_color_min, z_color_max]` window as the 2D view.
 fn build_mesh(
-    img: &SpmImage,
+    img: &HeightImage,
     cmap: Colormap,
     z_color_min: f32,
     z_color_max: f32,
     z_exaggeration: f32,
 ) -> (Vec<Vertex>, Vec<u32>) {
-    let w = img.samps_per_line;
-    let h = img.number_of_lines;
+    let w = img.nx;
+    let h = img.ny;
     if w < 2 || h < 2 || img.data.len() < w * h {
         return (Vec::new(), Vec::new());
     }
@@ -537,22 +537,9 @@ fn build_mesh(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
-    fn dummy_image(w: usize, h: usize) -> SpmImage {
-        SpmImage {
-            data: (0..w * h).map(|i| i as f32).collect(),
-            metadata: HashMap::new(),
-            scan_size_x_nm: 1000.0,
-            scan_size_y_nm: 1000.0,
-            samps_per_line: w,
-            number_of_lines: h,
-            channel_name: "Height".into(),
-            channel_idx: 0,
-            available_channels: Vec::new(),
-            instrument_id: None,
-            calibration: crate::calibration::Calibration::UNITY,
-        }
+    fn dummy_image(w: usize, h: usize) -> HeightImage {
+        HeightImage::new(w, h, (0..w * h).map(|i| i as f32).collect(), 1000.0, 1000.0).unwrap()
     }
 
     #[test]

@@ -1,14 +1,14 @@
 use crate::colormap::{to_rgba_bytes, Colormap};
-use crate::parser::SpmImage;
+use crate::height_image::HeightImage;
 use ab_glyph::{point, Font, FontVec, PxScale, ScaleFont};
 use image::{ImageBuffer, Rgb, Rgba, RgbaImage};
 use std::path::Path;
 
 /// Compute a line profile between two pixel-space points (fractional, 0..1).
 /// Returns Vec of (distance_nm, height_nm).
-pub fn line_profile(image: &SpmImage, p0: (f32, f32), p1: (f32, f32)) -> Vec<(f32, f32)> {
-    let rows = image.number_of_lines;
-    let cols = image.samps_per_line;
+pub fn line_profile(image: &HeightImage, p0: (f32, f32), p1: (f32, f32)) -> Vec<(f32, f32)> {
+    let rows = image.ny;
+    let cols = image.nx;
     let nm_per_px_x = image.scan_size_x_nm / cols as f32;
     let nm_per_px_y = image.scan_size_y_nm / rows as f32;
 
