@@ -40,7 +40,7 @@ The parser reads the text header up to `\*File list end`, selects the Height cha
 cargo run
 ```
 
-Requires Rust 2021 edition or later.
+Requires Rust 1.95 or later (egui / eframe 0.37).
 
 ### Dependencies
 
@@ -50,6 +50,66 @@ Requires Rust 2021 edition or later.
 | `egui_plot` | Profile plot widget |
 | `rfd` | Native file dialogs |
 | `image` | PNG export |
+
+## Using as a library
+
+Besides the `afm_viewer` binary, the crate builds a library, `afm_files`, so
+another egui application can display height maps with this viewer — colormaps
+(AFM Hot / Gray / Viridis), Z-range controls with **Data Range** reset,
+pan/zoom, and the line-profile analysis (draggable handles, markers A/B with
+ΔD/ΔH, CSV/PNG export of the profile).
+
+The library only needs `egui` 0.37 and `egui_plot` 0.38 (plus `rfd`, `image`
+with PNG only and `ab_glyph` for the exports). It does not depend on eframe, so
+it works under either eframe renderer (wgpu or glow).
+
+```toml
+[dependencies]
+# From GitHub
+afm_files = { git = "https://github.com/IndigoCarmine/afm_files", branch = "master", default-features = false }
+# …or from a local checkout
+afm_files = { path = "../afm_files", default-features = false }
+```
+
+`default-features = false` matters: the default `app` feature is the standalone
+viewer and pulls in eframe (glow backend), the clipboard, ring detection and the
+3D view.
+
+| Feature | Enables |
+|---------|---------|
+| `app` *(default)* | The `afm_viewer` binary: eframe (glow), `arboard`, `oignon_frit`, `view3d-glow`, all `image` codecs |
+| `view3d-glow` | `afm_files::view3d` — the OpenGL 3D surface renderer (egui_glow paint callbacks; the host must run eframe's **glow** backend) |
+
+```rust
+use afm_files::{AfmImageView, HeightImage};
+
+struct MyApp {
+    afm: AfmImageView,
+}
+
+impl MyApp {
+    fn show_heights(&mut self, heights_nm: Vec<f32>, nx: usize, ny: usize, pixel_nm: f32) {
+        // Row-major: heights_nm[row * nx + col], row 0 at the top.
+        let img = HeightImage::from_pixel_size(nx, ny, heights_nm, pixel_nm, pixel_nm)
+            .expect("nx * ny samples")
+            .with_name("simulation");
+        self.afm.set_image(img); // resets pan/zoom and the profile, picks a Z window
+        // self.afm.update_image(img); // refresh in place: keeps view, Z window and profile line
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui) {
+        self.afm.ui(ui); // toolbar (Image / Line profile, colormap, Z range) + panel
+    }
+}
+```
+
+The pieces of `AfmImageView::ui` are public as well — `colormap_combo`,
+`z_range_ui`, `image_ui`, `profile_ui`, `canvas_ui` — along with accessors such
+as `colormap()`, `z_range()`, `set_z_range()`, `profile()`, `set_profile_line()`
+and `markers()`. The standalone viewer is built from these same calls. Use
+`with_id_salt` when showing more than one view in a window. A Nanoscope file
+can be turned into a `HeightImage` with
+`afm_files::parser::load_spm(...)?.to_height_image()`.
 
 ## Usage
 

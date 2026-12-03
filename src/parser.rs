@@ -640,6 +640,22 @@ pub struct SpmImage {
 }
 
 impl SpmImage {
+    /// Copy the height grid out as a format-independent
+    /// [`HeightImage`](crate::HeightImage), named after the channel. Any
+    /// calibration already applied is carried over (it lives in `data` and the
+    /// scan sizes).
+    pub fn to_height_image(&self) -> crate::HeightImage {
+        crate::HeightImage {
+            nx: self.samps_per_line,
+            ny: self.number_of_lines,
+            data: self.data.clone(),
+            scan_size_x_nm: self.scan_size_x_nm,
+            scan_size_y_nm: self.scan_size_y_nm,
+            origin_nm: [0.0, 0.0],
+            name: self.channel_name.clone(),
+        }
+    }
+
     /// Apply a per-instrument calibration: `x`/`y` scale the lateral extents,
     /// `z` scales the height samples. What was applied is recorded so the UI
     /// can warn while it is in effect.

@@ -27,31 +27,63 @@ marker-based distance and height difference measurements.
 [workspace]
 members = [".", "crates/oignon_frit"]
 
+# Library target: file-format-independent height-image type plus a reusable
+# egui viewer widget (`AfmImageView`). It only needs egui + egui_plot, so it
+# works under any eframe renderer (wgpu or glow). See README "Using as a library".
+[lib]
+name = "afm_files"
+path = "src/lib.rs"
+
+# The standalone app. Needs the `app` feature (on by default); a library
+# consumer using `default-features = false` never builds it.
 [[bin]]
 name = "afm_viewer"
 path = "src/main.rs"
+required-features = ["app"]
+
+[features]
+default = ["app"]
+# Everything the standalone viewer needs: eframe (glow backend), clipboard
+# image copy, ring detection, the 3D surface view and all image codecs.
+app = [
+    "dep:eframe",
+    "dep:arboard",
+    "dep:oignon_frit",
+    "view3d-glow",
+    "image/default",
+]
+# OpenGL 3D surface view (`afm_files::view3d`), rendered through egui_glow
+# paint callbacks. Only usable when the host runs eframe's glow backend.
+view3d-glow = ["dep:egui_glow", "dep:glow", "dep:glam", "dep:bytemuck"]
 
 [dependencies]
+# --- library ---
+egui      = "0.37.0"
+egui_plot = "0.38.0"
+rfd       = "0.17.2"
+image     = { version = "0.25", default-features = false, features = ["png"] }
+ab_glyph  = "0.2"
+
+# --- `view3d-glow` ---
+egui_glow = { version = "0.37.0", optional = true }
+glow      = { version = "0.17", optional = true }
+glam      = { version = "0.29", optional = true }
+bytemuck  = { version = "1", features = ["derive"], optional = true }
+
+# --- `app` (standalone binary) ---
 # Use the glow (OpenGL) backend for eframe: the 3D surface view renders via
 # egui_glow, and glow is lighter than the default wgpu backend.
-eframe    = { version = "0.34.3", default-features = false, features = [
+eframe    = { version = "0.37.0", default-features = false, optional = true, features = [
     "accesskit",
+    "clipboard",
     "default_fonts",
     "glow",
+    "links",
     "wayland",
     "x11",
 ] }
-egui      = "0.34.3"
-egui_glow = "0.34.3"
-egui_plot = "0.35.0"
-glow      = "0.17"
-glam      = "0.29"
-bytemuck  = { version = "1", features = ["derive"] }
-ab_glyph  = "0.2"
-rfd       = "0.17.2"
-image     = "0.25"
-arboard   = "3"
-oignon_frit = { path = "crates/oignon_frit" }
+arboard   = { version = "3", optional = true }
+oignon_frit = { path = "crates/oignon_frit", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2            = "0.6"

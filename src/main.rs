@@ -1,13 +1,9 @@
 #![windows_subsystem = "windows"]
-mod analysis;
+// The viewer's reusable parts (parser, colormaps, the image widget, the 3D
+// renderer) live in the `afm_files` library; only the app shell is here.
 mod app;
-mod calibration;
-mod colormap;
 mod imagej;
-mod name_filter;
-mod parser;
 mod rings_tab;
-mod view3d;
 
 /// Add a CJK face to the font stack. The UI itself is English, but file names
 /// and paths are not: without this, a Japanese name in the file list renders as
