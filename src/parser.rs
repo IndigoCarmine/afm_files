@@ -442,9 +442,9 @@ fn eval_polynomial(coeffs: &[f32], x: f32) -> f32 {
 
 /// Look up a header field, ignoring case in both the section name and the key.
 ///
-/// Nanoscope is not consistent about capitalisation: Gwyddion's reader keys on
-/// `Scan size` and `Aspect ratio` where our sample files write `Scan Size` and
-/// `Aspect Ratio`. An exact-case lookup therefore misses the field on some
+/// Nanoscope is not consistent about capitalisation: depending on the software
+/// version a file may write `Scan size` / `Aspect ratio` or `Scan Size` /
+/// `Aspect Ratio` (our sample files use the latter). An exact-case lookup therefore misses the field on some
 /// files and silently falls through to a default, so every header read goes
 /// through here. `section` of `None` means the unsectioned key, which holds the
 /// first occurrence in file order (see the `or_insert_with` in
@@ -491,8 +491,9 @@ fn parse_lengths_nm(raw: &str) -> Option<(f32, Option<f32>)> {
 }
 
 /// Whether an `Aspect Ratio` field ("1:1", "2:1", …) describes a rectangular
-/// scan. Matches Gwyddion: the literal "1:1" is square, otherwise the leading
-/// number decides. A missing field means square.
+/// scan. "1:1" is square; for anything else only the number before the colon
+/// matters, and any positive value other than 1 means rectangular. A missing or
+/// unreadable field is taken as square, the instrument's default.
 fn is_nonsquare_aspect(raw: Option<&String>) -> bool {
     let Some(raw) = raw.map(|v| v.trim()) else {
         return false;
@@ -513,16 +514,17 @@ fn is_nonsquare_aspect(raw: Option<&String>) -> bool {
 /// Lateral scan extents in nm as (x, y): x along the fast (line) axis, y along
 /// the slow axis — the extent the image's rows span.
 ///
-/// This mirrors Gwyddion's `nanoscope.c`, the closest thing to a reference
-/// reader for the format, which resolves y in three layers:
+/// The header describes the slow extent in more than one place, so y is
+/// settled in three passes, each refining the one before:
 ///
-/// 1. `Scan Size` gives x, and its second number — when the file spells one
-///    out — gives y. Older files carry a single number and mean a square scan.
-/// 2. `Slow Axis Size` in the scan list names the slow extent outright, so it
-///    overrides the pair above when present.
-/// 3. When `Aspect Ratio` is not 1:1, the image's own line count has to be
-///    weighed against the scan list's `Lines`: a rectangular scan, or one
-///    captured before the frame finished, covers only part of the slow travel.
+/// 1. `Scan Size` always gives x. If it carries a second number, that is y;
+///    older files write a single number, meaning the scan is square.
+/// 2. The scan list's `Slow Axis Size`, when present and positive, states the
+///    slow extent directly and replaces whatever step 1 found.
+/// 3. A non-1:1 `Aspect Ratio` on the image block means the frame need not
+///    cover the full `Scan Size` along the slow axis, so y is scaled by how
+///    many lines the frame holds relative to a full frame (details at the
+///    branch below).
 ///
 /// `cols`/`rows` are the loaded image block's `Samps/line` and
 /// `Number of lines`; `image_fields` is that block's own field map. Every part
@@ -564,8 +566,9 @@ fn parse_scan_size_nm_xy(
         _ => false,
     };
 
-    // Aspect ratio is read from the loaded block and from the scan list
-    // separately, because Gwyddion branches on the two independently.
+    // The image block and the scan list each carry their own `Aspect Ratio`,
+    // and they can disagree (e.g. a rectangular frame taken from a scan list
+    // still marked 1:1), so both are read.
     let nonsquare_image = is_nonsquare_aspect(header_get(image_fields, None, "Aspect Ratio"));
     let nonsquare_scan =
         is_nonsquare_aspect(header_get(metadata, Some("Ciao scan list"), "Aspect Ratio"));
@@ -574,20 +577,24 @@ fn parse_scan_size_nm_xy(
         .filter(|g| *g > 0);
 
     if nonsquare_image && rows > 0 {
-        if !have_slow_axis_size {
-            if nonsquare_scan {
-                // Gwyddion carries this branch with "Reported by Peter Eaton.
-                // Not sure if we detect it correctly." Kept as it stands there
-                // rather than replaced by a guess of our own.
-                if cols > 0 {
-                    y = y * rows as f32 / cols as f32;
-                }
-            } else if let Some(g) = scan_rows {
+        if have_slow_axis_size {
+            // y is already the true slow extent of a full frame. Only a frame
+            // saved early ("Capture Now"), with fewer lines than the scan list
+            // asks for, covers proportionally less of it.
+            if let Some(g) = scan_rows.filter(|g| rows < *g) {
                 y = y * rows as f32 / g as f32;
             }
-        } else if let Some(g) = scan_rows.filter(|g| rows < *g) {
-            // "Capture Now": the frame was saved with fewer lines than the scan
-            // was set up for, so it spans proportionally less of the slow axis.
+        } else if nonsquare_scan {
+            // The scan list is rectangular too, so its `Lines` no longer counts
+            // a square frame. Assume square pixels instead: the slow extent is
+            // the fast extent times rows / columns. This case is rare in our
+            // data and has not been checked against real files.
+            if cols > 0 {
+                y = y * rows as f32 / cols as f32;
+            }
+        } else if let Some(g) = scan_rows {
+            // Square scan list, rectangular image: the scan list's `Lines` is the
+            // line count of a full square frame, so y shrinks by rows / Lines.
             y = y * rows as f32 / g as f32;
         }
     }
@@ -1141,7 +1148,7 @@ mod tests {
 
     #[test]
     fn scan_size_keys_are_matched_ignoring_case() {
-        // Gwyddion keys on `Scan size`; our sample files write `Scan Size`.
+        // Some files write `Scan size`; our sample files write `Scan Size`.
         // Either spelling has to resolve, or the reader silently returns the
         // 1 µm default and every distance in the app is wrong by that factor.
         assert_eq!(scan_size(&[("Scan size", "5 2.5 ~m")]), (5000.0, 2500.0));
@@ -1161,8 +1168,8 @@ mod tests {
 
     #[test]
     fn slow_axis_size_overrides_the_scan_size_pair() {
-        // Gwyddion gives the scan list's `Slow Axis Size` precedence: it names
-        // the slow extent outright, where the pair is only implied.
+        // The scan list's `Slow Axis Size` takes precedence: it names the slow
+        // extent outright, where the pair is only implied.
         let m = [
             ("Ciao image list::Scan Size", "1 1 ~m"),
             ("Ciao scan list::Slow Axis Size", "400 nm"),
@@ -1223,7 +1230,7 @@ mod tests {
         let block = meta(&[("Aspect Ratio", "2:1")]);
         assert_eq!(parse_scan_size_nm_xy(&m, &block, 512, 256), (1000.0, 500.0));
 
-        // Both sections non-square: Gwyddion switches to the image's own grid.
+        // Both sections non-square: fall back to square pixels (rows / cols).
         let m = meta(&[
             ("Ciao image list::Scan Size", "1 1 ~m"),
             ("Ciao scan list::Aspect Ratio", "2:1"),
@@ -1233,7 +1240,7 @@ mod tests {
     }
 
     #[test]
-    fn aspect_ratio_classification_matches_gwyddion() {
+    fn aspect_ratio_classification() {
         assert!(!is_nonsquare_aspect(None));
         assert!(!is_nonsquare_aspect(Some(&"1:1".to_string())));
         assert!(!is_nonsquare_aspect(Some(&"junk".to_string())));
