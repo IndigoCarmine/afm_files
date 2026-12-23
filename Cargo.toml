@@ -51,6 +51,9 @@ app = [
     "dep:oignon_frit",
     "view3d-glow",
     "image/default",
+    # The toolbar and file list use emoji as icons; egui stopped bundling the
+    # fonts for them by default in 0.37.
+    "egui/monochrome_emoji_fonts",
 ]
 # OpenGL 3D surface view (`afm_files::view3d`), rendered through egui_glow
 # paint callbacks. Only usable when the host runs eframe's glow backend.

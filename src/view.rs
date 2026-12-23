@@ -93,6 +93,7 @@ pub struct AfmImageView {
     mode: ViewMode,
     hover: Option<HoverSample>,
     source: Option<std::path::PathBuf>,
+    export_enabled: bool,
 }
 
 impl Default for AfmImageView {
@@ -123,6 +124,7 @@ impl Default for AfmImageView {
             mode: ViewMode::Image,
             hover: None,
             source: None,
+            export_enabled: true,
         }
     }
 }
@@ -413,6 +415,12 @@ impl AfmImageView {
     /// folder based on it.
     pub fn set_source(&mut self, source: Option<std::path::PathBuf>) {
         self.source = source;
+    }
+
+    /// Whether the profile can be exported (the default). Turn it off while the
+    /// image shown is not the one the user has selected.
+    pub fn set_export_enabled(&mut self, enabled: bool) {
+        self.export_enabled = enabled;
     }
 
     /// Whether [`ui`](Self::ui) and [`profile_ui`](Self::profile_ui) show the
@@ -995,7 +1003,12 @@ impl AfmImageView {
 
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if ui.button("Save CSV").clicked() {
+            let button = |ui: &mut egui::Ui, text: &str| {
+                ui.add_enabled(self.export_enabled, egui::Button::new(text))
+                    .clicked()
+            };
+            let (csv, png) = (button(ui, "Save CSV"), button(ui, "Save PNG"));
+            if csv {
                 if let Some(path) = ask_save_path(self.source.as_deref(), "_profile", "CSV", "csv")
                 {
                     match export_csv(&self.profile, &path) {
@@ -1004,7 +1017,7 @@ impl AfmImageView {
                     }
                 }
             }
-            if ui.button("Save PNG").clicked() {
+            if png {
                 if let Some(path) = ask_save_path(self.source.as_deref(), "_profile", "PNG", "png")
                 {
                     match export_profile_png(&self.profile, &path) {

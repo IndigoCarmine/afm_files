@@ -5,6 +5,9 @@ A desktop application for viewing and analyzing Bruker Nanoscope SPM files (`.sp
 ## Features
 
 - **File browser** — Open a folder and list all Nanoscope SPM files (`.spm`, `.000`–`.009`, etc.)
+  - Subfolders open in place (click), or become the working folder (right-click); **⬆** goes to the parent folder, **⟳** reads the folder again
+  - **↑ / ↓** step through the listed files
+  - Drop a folder or an SPM file on the window to open it
   - Name filter with `_`-aware wildcards (see [File name filter](#file-name-filter))
   - Double-click a file to copy its name to the clipboard
 - **Height map display** — Renders the AFM height channel as a color image
@@ -15,13 +18,18 @@ A desktop application for viewing and analyzing Bruker Nanoscope SPM files (`.sp
 - **Per-instrument XYZ calibration** — Correct the microscope's lateral and
   height errors automatically (see [Instrument XYZ calibration](#instrument-xyz-calibration))
 - **Pan & Zoom** — Scroll wheel to zoom, drag to pan, reset button
-- **Analysis tab**
+- **Cursor readout** — Position (nm) and height (nm) under the cursor, in the status bar
+- **Background processing** — Files load and are processed without blocking the window
+- **Remembers** the last folder, the colormap and the processing settings
+- **Profile tab**
   - Draw a line profile by clicking two points on the image
   - Drag the green (start) and red (end) handles to adjust
   - Cross-section plot showing distance (nm) vs. height (nm)
   - **Marker A/B** — Click on the plot to place two markers; ΔD (distance) and ΔH (height difference) are displayed prominently
   - Right-click on the plot to clear markers
   - Export profile as CSV or PNG
+- **Filter tab** — Gaussian or custom-kernel filter for display and PNG export
+- **3D tab** — Shaded surface, with PNG export
 - **Rings tab** — detect ring-shaped molecules (toroids) and measure their diameters
   (see [Ring detection](#ring-detection))
 
@@ -30,9 +38,11 @@ A desktop application for viewing and analyzing Bruker Nanoscope SPM files (`.sp
 | Format | Description |
 |--------|-------------|
 | `.spm` | Bruker Nanoscope SPM (standard extension) |
-| `.000`–`.009`, `.00000`–` ` | Nanoscope files with numeric extensions |
+| `.000`–`.009`, `.00000`, … | Nanoscope files with numeric extensions |
 
 The parser reads the text header up to `\*File list end`, selects the Height channel (Retrace preferred), converts raw LSB values to nanometers using the embedded sensitivity calibration, and optionally applies polynomial line-by-line flattening.
+
+A line profile takes, for each sample, the pixel drawn under the line. Versions up to 0.6.0 rounded to the next pixel (half a pixel off) and skipped samples on the right and bottom edges, so their profiles can differ slightly.
 
 ## Build & Run
 
@@ -116,7 +126,7 @@ can be turned into a `HeightImage` with
 1. Click **Open Folder** and select the directory containing your SPM files.
 2. Click a file in the left panel to load it.
 3. Adjust the colormap, flatten order, and Z-range as needed.
-4. Switch to the **Analysis** tab to draw a line profile.
+4. Switch to the **Profile** tab to draw a line profile.
 5. Click the profile plot to place markers A and B; the ΔD and ΔH values appear below the plot.
 6. Use **Save CSV** or **Save PNG** to export the profile data.
 
@@ -146,7 +156,7 @@ either way, since it is measured along the image width.
 
 Because a silently rescaled image is easy to mistake for raw data, **the frame
 around the image turns red whenever a factor other than 1.0 is in effect**, and
-the applied factors are shown next to it.
+the applied factors are shown next to the tabs.
 
 The table is stored as a plain text file you can also edit by hand:
 
@@ -164,7 +174,9 @@ The table is stored as a plain text file you can also edit by hand:
 
 Blank lines and `#` comments are ignored, and the `z` column may be omitted (it
 defaults to 1.0). A malformed line is skipped rather than blocking startup — the
-dialog reports which lines were dropped. A missing file simply means nothing is
+dialog reports which lines were dropped. Saving from the dialog rewrites the file;
+if that would lose comments or malformed lines, the old file is kept as
+`calibration.txt.bak`. A missing file simply means nothing is
 calibrated yet (every instrument at ×1.0).
 
 ### File name filter

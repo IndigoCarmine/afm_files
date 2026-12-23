@@ -3,20 +3,37 @@
 // renderer) live in the `afm_files` library; only the app shell is here.
 mod app;
 mod imagej;
+mod loader;
 mod rings_tab;
+mod settings;
 
 /// Add a CJK face to the font stack. The UI itself is English, but file names
 /// and paths are not: without this, a Japanese name in the file list renders as
 /// a row of tofu.
 fn setup_fonts(ctx: &egui::Context) {
+    // Which of these exist depends on the OS version; the first one is used.
     #[cfg(target_os = "windows")]
-    let font_path = r"C:\Windows\Fonts\NotoSansJP-VF.ttf";
+    let candidates = [
+        r"C:\Windows\Fonts\NotoSansJP-VF.ttf",
+        r"C:\Windows\Fonts\YuGothM.ttc",
+        r"C:\Windows\Fonts\meiryo.ttc",
+        r"C:\Windows\Fonts\msgothic.ttc",
+    ];
     #[cfg(target_os = "macos")]
-    let font_path = "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc";
+    let candidates = [
+        "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    ];
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let font_path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+    let candidates = [
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
+        "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf",
+    ];
 
-    if let Ok(bytes) = std::fs::read(font_path) {
+    if let Some(bytes) = candidates.iter().find_map(|p| std::fs::read(p).ok()) {
         let mut fonts = egui::FontDefinitions::default();
         fonts.font_data.insert(
             "JapaneseFont".to_owned(),
