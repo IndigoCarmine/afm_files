@@ -5,10 +5,10 @@ args = ["bundle", "--release"]
 [tasks.dmg]
 dependencies = ["bundle"]
 script = '''
-APP="target/release/bundle/osx/Kuntuba AFM Viewer.app"
+APP="target/release/bundle/osx/Kintuba AFM Viewer.app"
 OUT="target/release/afm_viewer.dmg"
 create-dmg \
-  --volname "Kuntuba AFM Viewer" \
+  --volname "Kintuba AFM Viewer" \
   --window-size 500 300 \
   --app-drop-link 350 150 \
   "$APP" "$OUT"
