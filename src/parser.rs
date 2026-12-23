@@ -1,4 +1,5 @@
 use crate::calibration::Calibration;
+use crate::filter::{gaussian_2d, Edge};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -240,19 +241,28 @@ fn choose_image_block(
         .ok_or_else(|| "No image block with required fields found".to_string())
 }
 
+/// Bytes an image of the given header dimensions occupies. Rejects the headers
+/// no image can be decoded from: empty grids, sample widths other than 2 or 4
+/// bytes, and sizes that overflow.
+fn image_byte_count(cols: usize, rows: usize, bytes_per_pixel: usize) -> Result<usize, String> {
+    if cols == 0 || rows == 0 {
+        return Err(format!("Empty image ({cols}x{rows})"));
+    }
+    if bytes_per_pixel != 2 && bytes_per_pixel != 4 {
+        return Err(format!("Unsupported Bytes/pixel value: {bytes_per_pixel}"));
+    }
+    cols.checked_mul(rows)
+        .and_then(|n| n.checked_mul(bytes_per_pixel))
+        .ok_or_else(|| format!("Image dimensions are too large ({cols}x{rows})"))
+}
+
 fn decode_image_to_2d(
     data_bytes: &[u8],
     samps_per_line: usize,
     number_of_lines: usize,
     bytes_per_pixel: usize,
-    start_context: Option<&String>,
 ) -> Result<Vec<Vec<f32>>, String> {
-    let n_pixels = samps_per_line
-        .checked_mul(number_of_lines)
-        .ok_or_else(|| "Image dimensions are too large".to_string())?;
-    let expected_bytes = n_pixels
-        .checked_mul(bytes_per_pixel)
-        .ok_or_else(|| "Image byte count overflow".to_string())?;
+    let expected_bytes = image_byte_count(samps_per_line, number_of_lines, bytes_per_pixel)?;
     if data_bytes.len() < expected_bytes {
         return Err(format!(
             "Not enough image bytes: expected {expected_bytes}, got {}",
@@ -260,36 +270,17 @@ fn decode_image_to_2d(
         ));
     }
 
-    let big_endian = start_context
-        .map(|v| v.to_ascii_uppercase().contains("BIG"))
-        .unwrap_or(false);
-
-    let mut flat = Vec::with_capacity(n_pixels);
-    match bytes_per_pixel {
-        2 => {
-            for chunk in data_bytes[..expected_bytes].as_chunks::<2>().0 {
-                let v = if big_endian {
-                    i16::from_be_bytes([chunk[0], chunk[1]])
-                } else {
-                    i16::from_le_bytes([chunk[0], chunk[1]])
-                };
-                flat.push(v as f32);
-            }
-        }
-        4 => {
-            for chunk in data_bytes[..expected_bytes].as_chunks::<4>().0 {
-                let v = if big_endian {
-                    i32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
-                } else {
-                    i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
-                };
-                flat.push(v as f32);
-            }
-        }
-        other => {
-            return Err(format!("Unsupported Bytes/pixel value: {other}"));
-        }
-    }
+    // Nanoscope image data is little-endian. The header's `Start context`
+    // (e.g. `OL1BIG`/`OL2BIG`) is not a byte-order flag: files carrying it are
+    // little-endian too, and Gwyddion's reader ignores it for this purpose.
+    let samples = &data_bytes[..expected_bytes];
+    let flat: Vec<f32> = if bytes_per_pixel == 2 {
+        let chunks = samples.as_chunks::<2>().0.iter();
+        chunks.map(|c| i16::from_le_bytes(*c) as f32).collect()
+    } else {
+        let chunks = samples.as_chunks::<4>().0.iter();
+        chunks.map(|c| i32::from_le_bytes(*c) as f32).collect()
+    };
 
     let mut image_2d = Vec::with_capacity(number_of_lines);
     for row in flat.chunks_exact(samps_per_line) {
@@ -312,17 +303,16 @@ fn flatten_polynomial(image_2d: &[Vec<f32>], order: u32) -> Result<Vec<f32>, Str
     let n_samples = image_2d[0].len();
     let mut flattened = vec![0.0_f32; n_lines * n_samples];
 
-    for (line_idx, row) in image_2d.iter().enumerate() {
-        if row.len() != n_samples {
+    let x: Vec<f32> = (0..n_samples)
+        .map(|i| i as f32 / (n_samples - 1).max(1) as f32)
+        .collect();
+
+    for (line_idx, y) in image_2d.iter().enumerate() {
+        if y.len() != n_samples {
             return Err("Inconsistent line length".to_string());
         }
 
-        let x: Vec<f32> = (0..n_samples)
-            .map(|i| i as f32 / (n_samples - 1).max(1) as f32)
-            .collect();
-        let y: Vec<f32> = row.to_vec();
-
-        let coeffs = fit_polynomial(&x, &y, order as usize)
+        let coeffs = fit_polynomial(&x, y, order as usize)
             .map_err(|e| format!("Polynomial fitting failed: {e}"))?;
 
         for (sample_idx, x_val) in x.iter().enumerate() {
@@ -348,11 +338,11 @@ fn fit_polynomial(x: &[f32], y: &[f32], order: usize) -> Result<Vec<f32>, String
     let mut a = vec![vec![0.0_f64; m]; m];
     let mut b = vec![0.0_f64; m];
 
+    let mut powers = vec![1.0_f64; 2 * m];
     for i in 0..n {
         let xi = x[i] as f64;
         let yi = y[i] as f64;
 
-        let mut powers = vec![1.0_f64; 2 * m];
         for p in 1..(2 * m) {
             powers[p] = powers[p - 1] * xi;
         }
@@ -682,48 +672,6 @@ impl SpmImage {
     }
 }
 
-fn apply_gaussian_filter(data: &[f32], width: usize, height: usize, sigma: f32) -> Vec<f32> {
-    if sigma <= 0.0 {
-        return data.to_vec();
-    }
-    let radius = (3.0 * sigma).ceil() as usize;
-    let kernel: Vec<f32> = (0..=2 * radius)
-        .map(|i| {
-            let x = i as f32 - radius as f32;
-            (-x * x / (2.0 * sigma * sigma)).exp()
-        })
-        .collect();
-    let ksum: f32 = kernel.iter().sum();
-    let kernel: Vec<f32> = kernel.iter().map(|&k| k / ksum).collect();
-
-    // Horizontal pass
-    let mut tmp = vec![0.0_f32; width * height];
-    for r in 0..height {
-        for c in 0..width {
-            let mut acc = 0.0_f32;
-            for (ki, &kv) in kernel.iter().enumerate() {
-                let cc = (c + ki).saturating_sub(radius).min(width - 1);
-                acc += data[r * width + cc] * kv;
-            }
-            tmp[r * width + c] = acc;
-        }
-    }
-
-    // Vertical pass
-    let mut out = vec![0.0_f32; width * height];
-    for r in 0..height {
-        for c in 0..width {
-            let mut acc = 0.0_f32;
-            for (ki, &kv) in kernel.iter().enumerate() {
-                let rr = (r + ki).saturating_sub(radius).min(height - 1);
-                acc += tmp[rr * width + c] * kv;
-            }
-            out[r * width + c] = acc;
-        }
-    }
-    out
-}
-
 /// Read file bytes.
 /// On macOS, uses NSFileCoordinator so that FileProvider-backed files
 /// (iCloud Drive, Dropbox, Google Drive, etc.) are downloaded on demand
@@ -880,13 +828,8 @@ pub fn load_spm(
     }
 
     let image_data = &bytes[data_offset..end_offset];
-    let mut image_2d = decode_image_to_2d(
-        image_data,
-        samps_per_line,
-        number_of_lines,
-        bytes_per_pixel,
-        image_block.fields.get("Start context"),
-    )?;
+    let mut image_2d =
+        decode_image_to_2d(image_data, samps_per_line, number_of_lines, bytes_per_pixel)?;
 
     let nm_per_lsb = parse_nm_per_lsb(image_block, &measurement_conditions, bytes_per_pixel)?;
     apply_scale_in_place(&mut image_2d, nm_per_lsb);
@@ -896,7 +839,13 @@ pub fn load_spm(
     } else {
         image_2d.iter().flatten().copied().collect()
     };
-    let data = apply_gaussian_filter(&data, samps_per_line, number_of_lines, smooth_sigma);
+    let data = gaussian_2d(
+        &data,
+        samps_per_line,
+        number_of_lines,
+        smooth_sigma,
+        Edge::Replicate,
+    );
 
     let (scan_size_x_nm, scan_size_y_nm) = parse_scan_size_nm_xy(
         &measurement_conditions,
@@ -959,8 +908,8 @@ fn channel_kind(label: &str) -> (bool, bool) {
 
 /// Decode every Height and error-signal channel (afmdb `spm.load_channels` + `rings.load_file_channels`).
 ///
-/// Unlike [`load_spm`], the samples are always read little-endian: afmdb found that `Start context` values such
-/// as `OL1BIG` do not describe the byte order. A height channel whose 0.5–99.5 percentile span covers ≥ 90% of
+/// As in [`load_spm`], the samples are always read little-endian: `Start context` values such as `OL1BIG` do not
+/// describe the byte order. A height channel whose 0.5–99.5 percentile span covers ≥ 90% of
 /// the integer full scale is treated as garbage and skipped.
 pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
     let bytes = read_file_bytes(path)?;
@@ -991,8 +940,10 @@ pub fn load_spm_channels(path: &Path) -> Result<SpmChannels, String> {
         ) else {
             continue;
         };
-        let need = cols * rows * bpp;
-        if !(bpp == 2 || bpp == 4) || need > len || off + need > bytes.len() {
+        let Ok(need) = image_byte_count(cols, rows, bpp) else {
+            continue;
+        };
+        if need > len || off.checked_add(need).is_none_or(|end| end > bytes.len()) {
             continue;
         }
         let raw = &bytes[off..off + need];
@@ -1301,6 +1252,11 @@ mod tests {
     /// terminated by the `\*File list end` marker, padded out to `DATA_OFFSET`,
     /// followed by 4x2 little-endian i16 samples.
     fn write_synthetic_spm(path: &Path) {
+        write_synthetic_spm_with(path, |h| h);
+    }
+
+    /// [`write_synthetic_spm`] with the header text passed through `edit`.
+    fn write_synthetic_spm_with(path: &Path, edit: impl Fn(String) -> String) {
         const DATA_OFFSET: usize = 1024;
         // Section order and key spellings follow a real MultiMode header: the
         // body's serial appears first, the scanner's second, and the scan list
@@ -1326,7 +1282,7 @@ mod tests {
 \@2:Z scale: V [Sens. Zsens] (0.5 nm/LSB) 100 nm
 \*File list end
 "#;
-        let mut bytes = header.as_bytes().to_vec();
+        let mut bytes = edit(header.to_string()).into_bytes();
         assert!(bytes.len() < DATA_OFFSET);
         bytes.resize(DATA_OFFSET, b' ');
         for v in 0i16..8 {
@@ -1355,6 +1311,54 @@ mod tests {
         assert_eq!(img.calibration, Calibration::UNITY);
         // 0.5 nm/LSB applied to the raw counts, rows reversed.
         assert_eq!(img.data, vec![2.0, 2.5, 3.0, 3.5, 0.0, 0.5, 1.0, 1.5]);
+    }
+
+    #[test]
+    fn a_big_start_context_does_not_switch_to_big_endian() {
+        // Instruments write `Start context: OL1BIG` (and `OL2BIG` in the file
+        // list) on files whose samples are little-endian like any other. Reading
+        // them big-endian turned every image into noise without an error.
+        for context in ["OL1BIG", "OL2BIG"] {
+            let path = std::env::temp_dir().join(format!("kintuba_synthetic_{context}.spm"));
+            write_synthetic_spm_with(&path, |h| {
+                h.replace(
+                    "\\Data offset",
+                    &format!("\\Start context: {context}\n\\Data offset"),
+                )
+            });
+
+            let img = load_spm(&path, None, 0.0, None).expect("synthetic file should parse");
+            let _ = std::fs::remove_file(&path);
+
+            assert_eq!(
+                img.data,
+                vec![2.0, 2.5, 3.0, 3.5, 0.0, 0.5, 1.0, 1.5],
+                "{context}"
+            );
+        }
+    }
+
+    #[test]
+    fn degenerate_headers_are_errors_not_panics() {
+        for (i, (from, to)) in [
+            ("Samps/line: 4", "Samps/line: 0"),
+            ("Number of lines: 2", "Number of lines: 0"),
+            ("Bytes/pixel: 2", "Bytes/pixel: 0"),
+            ("Bytes/pixel: 2", "Bytes/pixel: 8"),
+            ("Samps/line: 4", "Samps/line: 18446744073709551615"),
+            ("Data offset: 1024", "Data offset: 18446744073709551615"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let path = std::env::temp_dir().join(format!("kintuba_degenerate_{i}.spm"));
+            write_synthetic_spm_with(&path, |h| h.replace(from, to));
+            let image = load_spm(&path, Some(2), 0.0, None);
+            let channels = load_spm_channels(&path);
+            let _ = std::fs::remove_file(&path);
+            assert!(image.is_err(), "load_spm accepted {to}");
+            assert!(channels.is_err(), "load_spm_channels accepted {to}");
+        }
     }
 
     #[test]

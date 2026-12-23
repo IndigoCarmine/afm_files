@@ -25,6 +25,7 @@ use crate::analysis::{
     export_csv, export_profile_png, judge_display_range, line_profile, nice_scale,
 };
 use crate::colormap::{to_color_image, Colormap};
+use crate::export::ask_save_path;
 use crate::height_image::HeightImage;
 use egui::{
     Color32, Pos2, Rect, Stroke, StrokeKind, TextureHandle, TextureId, TextureOptions, Vec2,
@@ -45,6 +46,17 @@ pub enum ViewMode {
     Image,
     /// The height map next to a line-profile plot.
     Profile,
+}
+
+/// The pixel under the mouse cursor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HoverSample {
+    pub col: usize,
+    pub row: usize,
+    /// Cursor position in nm from the image's top-left corner.
+    pub x_nm: f32,
+    pub y_nm: f32,
+    pub height_nm: f32,
 }
 
 /// Viewer state for one height map. Keep it across frames and call
@@ -76,8 +88,12 @@ pub struct AfmImageView {
 
     status_msg: String,
     status_warn: bool,
+    inline_status: bool,
     frame_warning: bool,
     mode: ViewMode,
+    hover: Option<HoverSample>,
+    source: Option<std::path::PathBuf>,
+    export_enabled: bool,
 }
 
 impl Default for AfmImageView {
@@ -103,8 +119,12 @@ impl Default for AfmImageView {
             plot_marker_b: None,
             status_msg: String::new(),
             status_warn: false,
+            inline_status: true,
             frame_warning: false,
             mode: ViewMode::Image,
+            hover: None,
+            source: None,
+            export_enabled: true,
         }
     }
 }
@@ -130,6 +150,22 @@ fn image_origin(rect: Rect, zoom: f32, pan: Vec2) -> Pos2 {
     let cx = rect.center().x + pan.x - rect.width() * zoom * 0.5;
     let cy = rect.center().y + pan.y - rect.height() * zoom * 0.5;
     egui::pos2(cx, cy)
+}
+
+/// Zoom by `factor`, keeping the point under the cursor in place. `cursor` is
+/// measured from the centre of the image area. At the ends of `range` the pan
+/// stops together with the zoom.
+pub fn zoom_toward(
+    zoom: &mut f32,
+    pan: &mut Vec2,
+    cursor: Vec2,
+    factor: f32,
+    range: std::ops::RangeInclusive<f32>,
+) {
+    let new = (*zoom * factor).clamp(*range.start(), *range.end());
+    let applied = new / *zoom;
+    *pan = cursor - (cursor - *pan) * applied;
+    *zoom = new;
 }
 
 impl AfmImageView {
@@ -159,13 +195,7 @@ impl AfmImageView {
         self.plot_marker_b = None;
         self.reset_view();
         if self.install(image) {
-            let (lo, hi) = judge_display_range(
-                &self.image.as_ref().expect("just installed").data,
-                self.z_data_min,
-                self.z_data_max,
-            );
-            self.z_min = lo;
-            self.z_max = hi;
+            self.auto_z_range();
         }
     }
 
@@ -185,10 +215,10 @@ impl AfmImageView {
     fn install(&mut self, image: HeightImage) -> bool {
         self.texture = None;
         self.texture_dirty = true;
+        self.hover = None;
         match image.validate() {
             Ok(()) => {
-                self.z_data_min = image.data.iter().cloned().fold(f32::INFINITY, f32::min);
-                self.z_data_max = image.data.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+                (self.z_data_min, self.z_data_max) = image.data_range().unwrap_or((0.0, 1.0));
                 self.image = Some(image);
                 self.image_error = None;
                 true
@@ -207,6 +237,7 @@ impl AfmImageView {
         self.image_error = None;
         self.texture = None;
         self.profile = vec![];
+        self.hover = None;
     }
 
     pub fn image(&self) -> Option<&HeightImage> {
@@ -250,6 +281,20 @@ impl AfmImageView {
     /// Set the Z window to the full data range (the "Data Range" button).
     pub fn reset_z_range(&mut self) {
         self.set_z_range(self.z_data_min, self.z_data_max);
+    }
+
+    /// Pick the Z window from the data, as [`set_image`](Self::set_image) does:
+    /// the full range, extended downwards when the image would be mostly black.
+    pub fn auto_z_range(&mut self) {
+        if let Some(img) = &self.image {
+            let (lo, hi) = judge_display_range(&img.data, self.z_data_min, self.z_data_max);
+            self.set_z_range(lo, hi);
+        }
+    }
+
+    /// The pixel under the cursor, as of the last frame an image was drawn.
+    pub fn hover(&self) -> Option<HoverSample> {
+        self.hover
     }
 
     /// Reset pan and zoom.
@@ -366,6 +411,25 @@ impl AfmImageView {
         self.status_warn = warn;
     }
 
+    /// The file the image came from. The export dialogs propose names and a
+    /// folder based on it.
+    pub fn set_source(&mut self, source: Option<std::path::PathBuf>) {
+        self.source = source;
+    }
+
+    /// Whether the profile can be exported (the default). Turn it off while the
+    /// image shown is not the one the user has selected.
+    pub fn set_export_enabled(&mut self, enabled: bool) {
+        self.export_enabled = enabled;
+    }
+
+    /// Whether [`ui`](Self::ui) and [`profile_ui`](Self::profile_ui) show the
+    /// status line themselves (the default). Turn it off when the application
+    /// displays [`status`](Self::status) elsewhere.
+    pub fn set_inline_status(&mut self, inline: bool) {
+        self.inline_status = inline;
+    }
+
     /// Render the status line, in the warning colour when it is one. Wrapped,
     /// because a long message is easily wider than the panel.
     pub fn show_status(&self, ui: &mut egui::Ui) {
@@ -398,7 +462,9 @@ impl AfmImageView {
         ui.separator();
         match self.mode {
             ViewMode::Image => {
-                self.show_status(ui);
+                if self.inline_status {
+                    self.show_status(ui);
+                }
                 self.image_ui(ui);
             }
             ViewMode::Profile => self.profile_ui(ui),
@@ -526,14 +592,12 @@ impl AfmImageView {
         let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
         if scroll != 0.0 && response.hovered() {
             let factor = (1.0 + scroll * 0.001).clamp(0.8, 1.25);
-            if let Some(cursor) = ctx.input(|i| i.pointer.hover_pos()) {
-                let before = cursor - rect.center().to_vec2() - self.pan;
-                self.zoom = (self.zoom * factor).clamp(0.1, 50.0);
-                self.pan = cursor - rect.center().to_vec2() - before * factor;
-            } else {
-                self.zoom = (self.zoom * factor).clamp(0.1, 50.0);
-            }
+            let cursor = response.hover_pos().unwrap_or(rect.center()) - rect.center();
+            zoom_toward(&mut self.zoom, &mut self.pan, cursor, factor, 0.1..=50.0);
         }
+        self.hover = response
+            .hover_pos()
+            .and_then(|p| self.sample_at(screen_to_frac(p, rect, self.zoom, self.pan)));
 
         // Draw image
         if let Some(tex) = texture {
@@ -551,6 +615,23 @@ impl AfmImageView {
         painter.rect_stroke(rect, 0.0, self.frame_stroke(frame), kind);
 
         (response, painter)
+    }
+
+    /// The pixel at a fractional image position, or `None` outside the image.
+    fn sample_at(&self, frac: Pos2) -> Option<HoverSample> {
+        let img = self.image.as_ref()?;
+        if !(0.0..1.0).contains(&frac.x) || !(0.0..1.0).contains(&frac.y) {
+            return None;
+        }
+        let col = (frac.x * img.nx as f32) as usize;
+        let row = (frac.y * img.ny as f32) as usize;
+        Some(HoverSample {
+            col,
+            row,
+            x_nm: frac.x * img.scan_size_x_nm,
+            y_nm: frac.y * img.scan_size_y_nm,
+            height_nm: img.height_at(col, row)?,
+        })
     }
 
     fn draw_scale_bar(&self, painter: &egui::Painter, rect: Rect) {
@@ -626,7 +707,9 @@ impl AfmImageView {
                 self.clear_profile_line();
                 self.set_status(String::new(), false);
             }
-            self.show_status(ui);
+            if self.inline_status {
+                self.show_status(ui);
+            }
         });
 
         let avail = ui.available_size();
@@ -643,7 +726,9 @@ impl AfmImageView {
                 size,
                 tex,
                 Stroke::new(1.0_f32, Color32::from_gray(100)),
-                StrokeKind::Outside,
+                // The painter is clipped to the image, so an outside stroke —
+                // and with it the red calibration frame — would not show.
+                StrokeKind::Inside,
                 allow_pan,
             );
             let rect = response.rect;
@@ -653,7 +738,15 @@ impl AfmImageView {
             const GRAB_R: f32 = 14.0;
 
             if response.drag_started() {
-                if let Some(pos) = response.interact_pointer_pos() {
+                let press = ctx.input(|i| i.pointer.press_origin());
+                if let Some(pos) = press.or(response.interact_pointer_pos()) {
+                    // `canvas` has already panned by this frame's movement.
+                    let panned = if allow_pan {
+                        response.drag_delta()
+                    } else {
+                        Vec2::ZERO
+                    };
+                    self.pan -= panned;
                     let mut target: Option<u8> = None;
                     if let Some(p0) = self.line_p0 {
                         let sp0 = frac_to_screen(p0, rect, self.zoom, self.pan);
@@ -670,6 +763,9 @@ impl AfmImageView {
                         }
                     }
                     self.drag_target = target;
+                    if target.is_none() {
+                        self.pan += panned;
+                    }
                 }
             }
 
@@ -713,6 +809,8 @@ impl AfmImageView {
                             self.line_p0 = Some(frac);
                             self.line_p1 = None;
                             self.profile = vec![];
+                            // They measured the previous line.
+                            self.clear_markers();
                             self.set_status("Start set. Click for end.", false);
                         } else {
                             self.line_p1 = Some(frac);
@@ -905,10 +1003,13 @@ impl AfmImageView {
 
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if ui.button("Save CSV").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("CSV", &["csv"])
-                    .save_file()
+            let button = |ui: &mut egui::Ui, text: &str| {
+                ui.add_enabled(self.export_enabled, egui::Button::new(text))
+                    .clicked()
+            };
+            let (csv, png) = (button(ui, "Save CSV"), button(ui, "Save PNG"));
+            if csv {
+                if let Some(path) = ask_save_path(self.source.as_deref(), "_profile", "CSV", "csv")
                 {
                     match export_csv(&self.profile, &path) {
                         Ok(_) => self.set_status("CSV saved.", false),
@@ -916,10 +1017,8 @@ impl AfmImageView {
                     }
                 }
             }
-            if ui.button("Save PNG").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PNG", &["png"])
-                    .save_file()
+            if png {
+                if let Some(path) = ask_save_path(self.source.as_deref(), "_profile", "PNG", "png")
                 {
                     match export_profile_png(&self.profile, &path) {
                         Ok(_) => self.set_status("PNG saved.", false),
@@ -1024,6 +1123,95 @@ mod tests {
         assert_eq!(view.profile().len(), before.len());
         assert!(view.profile()[0].1 >= 10.0, "profile not recomputed");
         assert_eq!(view.data_range(), (10.0, 13.0));
+    }
+
+    #[test]
+    fn zooming_stops_panning_at_the_limits() {
+        let cursor = egui::vec2(80.0, -30.0);
+        let (mut zoom, mut pan) = (50.0, egui::vec2(12.0, 7.0));
+        zoom_toward(&mut zoom, &mut pan, cursor, 1.25, 0.1..=50.0);
+        assert_eq!((zoom, pan), (50.0, egui::vec2(12.0, 7.0)));
+
+        // Away from the limits the point under the cursor stays put.
+        let (mut zoom, mut pan) = (2.0, egui::vec2(12.0, 7.0));
+        let before = (cursor - pan) / zoom;
+        zoom_toward(&mut zoom, &mut pan, cursor, 1.25, 0.1..=50.0);
+        assert_eq!(zoom, 2.5);
+        assert!(((cursor - pan) / zoom - before).length() < 1e-4);
+    }
+
+    #[test]
+    fn sample_at_reads_the_pixel_and_position_under_the_cursor() {
+        let mut view = AfmImageView::default();
+        view.set_image(image_with_extents(100.0, 200.0));
+        let s = view.sample_at(egui::pos2(0.75, 0.25)).unwrap();
+        assert_eq!((s.col, s.row, s.height_nm), (1, 0, 1.0));
+        assert_eq!((s.x_nm, s.y_nm), (75.0, 50.0));
+        assert!(view.sample_at(egui::pos2(1.0, 0.5)).is_none());
+        assert!(view.sample_at(egui::pos2(-0.01, 0.5)).is_none());
+    }
+
+    /// Feed one frame of `events` to the profile panel; returns the shapes.
+    fn profile_frame(
+        ctx: &egui::Context,
+        view: &mut AfmImageView,
+        events: Vec<egui::Event>,
+    ) -> Vec<egui::epaint::ClippedShape> {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 800.0))),
+            events,
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| view.profile_ui(ui));
+        });
+        let shapes = out.shapes.clone();
+        out.drop_without_applying_deltas();
+        shapes
+    }
+
+    #[test]
+    fn the_red_frame_is_visible_in_the_profile_panel() {
+        let mut view = AfmImageView::default();
+        view.set_image(image_with_extents(100.0, 100.0));
+        view.set_frame_warning(true);
+        let shapes = profile_frame(&egui::Context::default(), &mut view, vec![]);
+        let (frame, clip) = shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.stroke.color == WARN_RED => Some((r, c.clip_rect)),
+                _ => None,
+            })
+            .expect("red frame painted");
+        assert_eq!(frame.stroke_kind, StrokeKind::Inside);
+        assert!(
+            clip.contains_rect(frame.rect),
+            "{:?} vs {clip:?}",
+            frame.rect
+        );
+    }
+
+    #[test]
+    fn starting_a_new_line_drops_the_old_lines_markers() {
+        let mut view = AfmImageView::default();
+        view.set_image(image_with_extents(100.0, 100.0));
+        view.set_profile_line(egui::pos2(0.8, 0.8), egui::pos2(0.9, 0.9));
+        (view.plot_marker_a, view.plot_marker_b) = (Some(1.0), Some(2.0));
+
+        let ctx = egui::Context::default();
+        let pos = egui::pos2(100.0, 150.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        profile_frame(&ctx, &mut view, vec![egui::Event::PointerMoved(pos)]);
+        profile_frame(&ctx, &mut view, vec![button(true)]);
+        profile_frame(&ctx, &mut view, vec![button(false)]);
+
+        assert!(view.line_p0.is_some() && view.line_p1.is_none(), "new line");
+        assert_eq!(view.markers(), (None, None));
     }
 
     #[test]

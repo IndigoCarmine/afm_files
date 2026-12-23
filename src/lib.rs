@@ -8,7 +8,8 @@
 //!   any eframe renderer (wgpu or glow).
 //! * [`parser`] — Bruker Nanoscope `.spm` reader, [`calibration`] — per-
 //!   instrument XYZ factors, [`name_filter`] — the file-list filter syntax,
-//!   [`colormap`] / [`analysis`] — rendering and export helpers.
+//!   [`colormap`] / [`analysis`] / [`filter`] — rendering, export and filter
+//!   helpers.
 //! * [`view3d`] (feature `view3d-glow`) — the OpenGL 3D surface renderer; it
 //!   needs eframe's glow backend.
 //!
@@ -18,6 +19,8 @@
 pub mod analysis;
 pub mod calibration;
 pub mod colormap;
+pub mod export;
+pub mod filter;
 pub mod height_image;
 pub mod name_filter;
 pub mod parser;
@@ -27,7 +30,7 @@ pub mod view3d;
 
 pub use colormap::Colormap;
 pub use height_image::HeightImage;
-pub use view::{AfmImageView, ViewMode};
+pub use view::{AfmImageView, HoverSample, ViewMode};
 
 /// Re-exported so dependants can name the exact egui this crate was built
 /// against.
