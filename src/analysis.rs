@@ -4,8 +4,11 @@ use ab_glyph::{point, Font, FontVec, PxScale, ScaleFont};
 use image::{ImageBuffer, Rgb, Rgba, RgbaImage};
 use std::path::Path;
 
-/// Compute a line profile between two pixel-space points (fractional, 0..1).
-/// Returns Vec of (distance_nm, height_nm).
+/// Compute a line profile between two points in fractional image coordinates
+/// (0..=1 spans the image edge to edge). Returns Vec of (distance_nm, height_nm).
+///
+/// Each sample takes the pixel it falls in — pixel `i` covers `[i, i + 1)`, as
+/// drawn on screen — and points on the right/bottom edge take the last pixel.
 pub fn line_profile(image: &HeightImage, p0: (f32, f32), p1: (f32, f32)) -> Vec<(f32, f32)> {
     let rows = image.ny;
     let cols = image.nx;
@@ -30,12 +33,10 @@ pub fn line_profile(image: &HeightImage, p0: (f32, f32), p1: (f32, f32)) -> Vec<
         let px = x0 + frac * dx_px;
         let py = y0 + frac * dy_px;
 
-        let col = px.round() as isize;
-        let row = py.round() as isize;
-        if col < 0 || row < 0 || col as usize >= cols || row as usize >= rows {
-            continue;
-        }
-        let height = image.data[row as usize * cols + col as usize];
+        // Negative values saturate to 0 in the cast.
+        let col = (px.floor() as usize).min(cols - 1);
+        let row = (py.floor() as usize).min(rows - 1);
+        let height = image.data[row * cols + col];
         profile.push((frac * total_nm, height));
     }
 
@@ -534,6 +535,27 @@ fn draw_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_profile_reads_the_pixels_drawn_under_the_line() {
+        let img = HeightImage::new(4, 2, (0..8).map(|v| v as f32).collect(), 40.0, 20.0).unwrap();
+        let heights =
+            |p0, p1| -> Vec<f32> { line_profile(&img, p0, p1).iter().map(|p| p.1).collect() };
+        // Through the pixel centres of the top row.
+        assert_eq!(
+            heights((0.125, 0.25), (0.875, 0.25)),
+            vec![0.0, 2.0, 3.0],
+            "3 samples over 3 px: columns 0, 2 (x = 2.0), 3"
+        );
+        // Along the right and bottom edges, where the line is clamped to.
+        assert_eq!(heights((0.0, 1.0), (1.0, 1.0)), vec![4.0, 5.0, 6.0, 7.0]);
+        assert_eq!(heights((1.0, 0.0), (1.0, 1.0)), vec![3.0, 7.0]);
+        // Edge to edge covers the full scan.
+        assert_eq!(
+            line_profile(&img, (0.0, 0.0), (1.0, 0.0)).last().unwrap().0,
+            40.0
+        );
+    }
 
     #[test]
     fn rolling_ball_noop_for_zero_radius() {

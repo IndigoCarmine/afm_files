@@ -20,7 +20,7 @@
 //! reported through [`CalibrationTable::load_error`] instead.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Per-instrument scale factors: `x`/`y` multiply the lateral scan extents,
 /// `z` multiplies the height samples.
@@ -64,10 +64,10 @@ const HEADER: &str = "\
 # <serial number>  <x scale>  <y scale>  <z scale>
 ";
 
-/// Directory the calibration file lives in, following each platform's
+/// Directory the calibration and settings files live in, following each platform's
 /// convention. Falls back to the current directory when the environment does
 /// not expose a home/config location.
-fn config_dir() -> PathBuf {
+pub fn config_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         if let Ok(appdata) = std::env::var("APPDATA") {
@@ -166,6 +166,30 @@ fn render_table(entries: &BTreeMap<String, Calibration>) -> String {
     out
 }
 
+/// Whether the file body holds anything [`render_table`] would not write back:
+/// the user's comments, or lines that do not parse.
+fn has_hand_written_lines(text: &str) -> bool {
+    parse_table(text).1.is_some()
+        || text
+            .lines()
+            .map(str::trim)
+            .any(|l| l.starts_with('#') && !HEADER.lines().any(|h| h == l))
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+/// Replace `path` in one step, so a crash or a full disk cannot leave it cut
+/// short.
+pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = with_suffix(path, ".tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
 impl CalibrationTable {
     /// Full path of the calibration file, shown in the settings dialog so the
     /// user can find and hand-edit it.
@@ -194,8 +218,15 @@ impl CalibrationTable {
     }
 
     /// Write the table to disk, creating the config directory if needed.
+    ///
+    /// The file is hand-editable, and rewriting it drops comments and lines
+    /// that did not parse; when it has any, the old file is kept beside the new
+    /// one as `calibration.txt.bak`.
     pub fn save(&self) -> Result<(), String> {
-        let path = Self::path();
+        self.save_to(&Self::path())
+    }
+
+    fn save_to(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
                 format!(
@@ -204,8 +235,16 @@ impl CalibrationTable {
                 )
             })?;
         }
-        std::fs::write(&path, render_table(&self.entries))
-            .map_err(|e| format!("Could not save ({}): {e}", path.display()))
+        let fail = |e: std::io::Error| format!("Could not save ({}): {e}", path.display());
+        match std::fs::read(path) {
+            Ok(old) if has_hand_written_lines(&String::from_utf8_lossy(&old)) => {
+                std::fs::copy(path, with_suffix(path, ".bak")).map_err(fail)?;
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(fail(e)),
+        }
+        write_atomically(path, &render_table(&self.entries)).map_err(fail)
     }
 
     /// Calibration for an instrument; [`Calibration::UNITY`] when unregistered.
@@ -243,6 +282,11 @@ impl CalibrationTable {
     /// Description of lines skipped while loading, if any.
     pub fn load_error(&self) -> Option<&str> {
         self.load_error.as_deref()
+    }
+
+    /// Forget the load problem, once the file has been rewritten without it.
+    pub fn clear_load_error(&mut self) {
+        self.load_error = None;
     }
 
     /// Mutable access to one entry's factors, used by the settings dialog's
@@ -318,6 +362,31 @@ zero_z  1.0  1.0  0
         for n in ["4", "5", "6", "7", "8", "9"] {
             assert!(err.contains(n), "expected line {n} in {err:?}");
         }
+    }
+
+    #[test]
+    fn saving_backs_up_hand_written_lines_once() {
+        let dir = std::env::temp_dir().join(format!("kintuba_cal_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("calibration.txt");
+        let bak = dir.join("calibration.txt.bak");
+        let original = "# measured 2026-05\nscanner 1.0 1.02x\n";
+        std::fs::write(&path, original).unwrap();
+
+        let mut table = CalibrationTable::default();
+        table.set("other", cal(1.0, 1.1, 1.0));
+        table.save_to(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&bak).unwrap(), original);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            render_table(&table.entries)
+        );
+
+        // Our own output holds nothing to lose, so the backup survives.
+        table.save_to(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&bak).unwrap(), original);
+        assert!(!dir.join("calibration.txt.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
