@@ -19,6 +19,7 @@
 pub mod analysis;
 pub mod calibration;
 pub mod colormap;
+pub mod export;
 pub mod filter;
 pub mod height_image;
 pub mod name_filter;

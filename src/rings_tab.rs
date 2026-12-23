@@ -4,7 +4,9 @@
 use crate::imagej::{self, Roi};
 use afm_files::calibration::Calibration;
 use afm_files::colormap::{to_color_image, to_rgba_bytes, Colormap};
+use afm_files::export::{ask_save_path, export_stem};
 use afm_files::parser::load_spm_channels;
+use afm_files::view::{zoom_toward, WARN_RED};
 use egui::{Color32, Key, Pos2, Stroke, TextureHandle, TextureOptions, Vec2};
 use egui_plot::{Bar, BarChart, Plot};
 use oignon_frit::ensemble::{self, PickParams, PickResult, Progress, Scale};
@@ -16,7 +18,7 @@ use oignon_frit::{Candidate, FinalRing, Grid, Method, Mode};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
 const GREEN: Color32 = Color32::from_rgb(60, 220, 90);
@@ -80,6 +82,8 @@ struct Job {
     what: &'static str,
     log: Vec<String>,
     started: std::time::Instant,
+    /// `Tune::edit_gen` when the job took its copy of the edits
+    edit_gen: u64,
 }
 
 /// What was picked, plus the user's decisions.
@@ -107,7 +111,10 @@ struct Tune {
     amb_pos: usize,
     final_result: Option<FinalResult>,
     final_stale: bool,
-    texture: Option<TextureHandle>,
+    /// counts every change to the edits or the threshold
+    edit_gen: u64,
+    /// the image, and the colormap it was drawn with
+    texture: Option<(Colormap, TextureHandle)>,
     z_range: (f32, f32),
     /// spline of `zs`, for fitting single rings while editing the final result
     spline: Option<Spline>,
@@ -149,6 +156,7 @@ impl Tune {
             amb_pos: 0,
             final_result: None,
             final_stale: false,
+            edit_gen: 0,
             texture: None,
             z_range: (0.0, 1.0),
             spline: None,
@@ -191,6 +199,7 @@ impl Tune {
             amb_pos: 0,
             final_result,
             final_stale: false,
+            edit_gen: 0,
             texture: None,
             z_range: (0.0, 1.0),
             spline: None,
@@ -257,6 +266,7 @@ impl Tune {
     /// Record the state before an edit. `direct` = the final rings are edited in place (kept in sync with the
     /// edits); otherwise the final result becomes stale.
     fn push_undo(&mut self, direct: bool) {
+        self.edit_gen += 1;
         let final_rings = if direct {
             self.final_result.as_ref().map(|f| f.rings.clone())
         } else {
@@ -276,6 +286,7 @@ impl Tune {
 
     fn undo(&mut self) {
         let Some(u) = self.undo.pop() else { return };
+        self.edit_gen += 1;
         self.edits = u.edits;
         match (u.final_rings, &mut self.final_result) {
             (Some(r), Some(f)) => f.rings = r,
@@ -623,17 +634,17 @@ fn session_path_for(spm: &Path) -> PathBuf {
 }
 
 impl RingsTab {
+    pub fn reset_view(&mut self) {
+        self.zoom = 1.0;
+        self.pan = Vec2::ZERO;
+    }
+
     fn busy(&self) -> bool {
         self.job.is_some()
     }
 
     fn start_pick(&mut self, ctx: &egui::Context, path: PathBuf, cal: Option<Calibration>) {
-        let mut params = self.params.clone();
-        params.scale = match self.scale_mode {
-            0 => Scale::None,
-            1 => Scale::Auto,
-            _ => Scale::Fixed(self.scale_k),
-        };
+        let params = self.params_for_session();
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel2 = cancel.clone();
@@ -685,6 +696,7 @@ impl RingsTab {
             what: "Pick",
             log: vec![format!("reading {}", path.display())],
             started: std::time::Instant::now(),
+            edit_gen: 0,
         });
         self.pending_source = Some(path);
     }
@@ -692,6 +704,7 @@ impl RingsTab {
     fn start_finalize(&mut self, ctx: &egui::Context) {
         let Some(t) = &self.tune else { return };
         let items = t.final_items();
+        let edit_gen = t.edit_gen;
         let n_items = items.len();
         let zs = t.zs.clone();
         let (f, sigma) = (t.nm_per_px, t.sigma);
@@ -717,23 +730,37 @@ impl RingsTab {
             what: "Finalize",
             log,
             started: std::time::Instant::now(),
+            edit_gen,
         });
     }
 
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         let mut done: Option<JobMsg> = None;
-        while let Ok(m) = job.rx.try_recv() {
-            match m {
-                JobMsg::Progress(s) => job.log.push(s),
-                other => {
+        let mut died = false;
+        loop {
+            match job.rx.try_recv() {
+                Ok(JobMsg::Progress(s)) => job.log.push(s),
+                Ok(other) => {
                     done = Some(other);
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    died = true;
                     break;
                 }
             }
         }
+        let (what, job_edit_gen) = (job.what, job.edit_gen);
+        if died {
+            // The worker panicked: without this the tab would stay busy forever.
+            self.job = None;
+            self.pending_source = None;
+            self.status = format!("{what} failed: internal error");
+            return;
+        }
         let Some(msg) = done else { return };
-        let what = job.what;
         self.job = None;
         match msg {
             JobMsg::Picked(r) => match *r {
@@ -748,8 +775,7 @@ impl RingsTab {
                         t.threshold
                     );
                     self.tune = Some(t);
-                    self.zoom = 1.0;
-                    self.pan = Vec2::ZERO;
+                    self.reset_view();
                 }
                 Err(e) => self.status = format!("{what} failed: {e}"),
             },
@@ -762,7 +788,8 @@ impl RingsTab {
                         r.dropped.len()
                     );
                     t.final_result = Some(*r);
-                    t.final_stale = false;
+                    // Edits made while it ran are not in this result.
+                    t.final_stale = t.edit_gen != job_edit_gen;
                 }
             }
             JobMsg::Progress(_) => {}
@@ -793,9 +820,11 @@ impl RingsTab {
         egui::Panel::left("rings_controls")
             .min_size(250.0)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.controls(ui, ctx, current, cal));
+                egui::ScrollArea::vertical()
+                    .show(ui, |ui| self.controls(ui, ctx, current, cal, colormap));
             });
-        egui::CentralPanel::default().show(ui, |ui| self.image_and_results(ui, ctx, colormap));
+        egui::CentralPanel::default()
+            .show(ui, |ui| self.image_and_results(ui, ctx, current, colormap));
     }
 
     fn controls(
@@ -804,6 +833,7 @@ impl RingsTab {
         ctx: &egui::Context,
         current: Option<&Path>,
         cal: Option<Calibration>,
+        colormap: Colormap,
     ) {
         ui.heading("1. Pick");
         ui.label("Methods");
@@ -858,7 +888,12 @@ impl RingsTab {
                     .suffix(" nm"),
             );
         });
-        let can_pick = current.is_some() && !self.busy() && !self.params.methods.is_empty();
+        let range_ok = self.params.d_min_nm < self.params.d_max_nm;
+        if !range_ok {
+            ui.colored_label(WARN_RED, "The minimum diameter must be below the maximum.");
+        }
+        let can_pick =
+            current.is_some() && range_ok && !self.busy() && !self.params.methods.is_empty();
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(can_pick, egui::Button::new("Pick (current file)"))
@@ -909,6 +944,7 @@ impl RingsTab {
                             self.threshold = t.threshold;
                             self.status = format!("loaded {}", p.display());
                             self.tune = Some(t);
+                            self.reset_view();
                         }
                         Err(e) => self.status = e,
                     }
@@ -947,6 +983,7 @@ impl RingsTab {
             t.threshold = th;
             self.threshold = th;
             t.reaccept();
+            t.edit_gen += 1;
             t.final_stale = t.final_result.is_some();
         }
         let n_on = t.candidates.iter().filter(|c| t.is_on(c.id)).count();
@@ -1015,7 +1052,7 @@ impl RingsTab {
                     self.export_csv();
                 }
                 if ui.button("Save overlay PNG…").clicked() {
-                    self.export_png();
+                    self.export_png(colormap);
                 }
             });
         }
@@ -1063,10 +1100,7 @@ impl RingsTab {
     fn export_csv(&mut self) {
         let Some(t) = &self.tune else { return };
         let Some(fr) = &t.final_result else { return };
-        let Some(p) = rfd::FileDialog::new()
-            .add_filter("CSV", &["csv"])
-            .save_file()
-        else {
+        let Some(p) = ask_save_path(t.source.as_deref(), "_rings", "CSV", "csv") else {
             return;
         };
         let mut s = String::from(
@@ -1123,17 +1157,11 @@ impl RingsTab {
         }
         let stem = t
             .source
-            .as_ref()
-            .and_then(|p| p.file_stem())
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "rings".into());
-        let mut d = rfd::FileDialog::new()
-            .add_filter("ImageJ ROI set", &["zip"])
-            .set_file_name(format!("{stem}_RoiSet.zip"));
-        if let Some(dir) = t.source.as_ref().and_then(|p| p.parent()) {
-            d = d.set_directory(dir);
-        }
-        let Some(p) = d.save_file() else { return };
+            .as_deref()
+            .map_or_else(|| "rings".into(), export_stem);
+        let Some(p) = ask_save_path(t.source.as_deref(), "_RoiSet", "ImageJ ROI set", "zip") else {
+            return;
+        };
         let entries: Vec<(String, Vec<u8>)> = rois
             .iter()
             .map(|(n, r)| (format!("{n}.roi"), r.encode_named(n)))
@@ -1170,33 +1198,50 @@ impl RingsTab {
         self.status = msg;
     }
 
-    fn export_png(&mut self) {
+    fn export_png(&mut self, colormap: Colormap) {
         let Some(t) = &self.tune else { return };
         let Some(fr) = &t.final_result else { return };
-        let Some(p) = rfd::FileDialog::new()
-            .add_filter("PNG", &["png"])
-            .save_file()
-        else {
+        let Some(p) = ask_save_path(t.source.as_deref(), "_rings", "PNG", "png") else {
             return;
         };
-        self.status = match overlay_png(t, &fr.rings, &p) {
+        self.status = match overlay_png(t, &fr.rings, colormap, &p) {
             Ok(()) => format!("wrote {}", p.display()),
             Err(e) => e,
         };
     }
 
-    fn image_and_results(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, colormap: Colormap) {
+    fn image_and_results(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        current: Option<&Path>,
+        colormap: Colormap,
+    ) {
         let Some(t) = &mut self.tune else {
             ui.label("Open a file and press Pick, or load a saved session.");
             return;
         };
+        ui.horizontal_wrapped(|ui| {
+            let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+            let shown = t.source.as_deref().and_then(name);
+            ui.label("Rings of:");
+            ui.strong(shown.as_deref().unwrap_or("(unknown file)"));
+            // Compared by name: a session may have been moved with its data.
+            if current.is_some() && current.and_then(name) != shown {
+                ui.colored_label(
+                    WARN_RED,
+                    "⚠ Not the selected file — press Pick to detect rings in that one.",
+                );
+            }
+        });
         for w in t.warnings.iter().take(4) {
             ui.small(w);
         }
-        if t.texture.is_none() {
+        if t.texture.as_ref().is_none_or(|(c, _)| *c != colormap) {
             let data: Vec<f32> = t.zs.data.iter().map(|&v| v as f32).collect();
             let ci = to_color_image(&data, t.zs.h, t.zs.w, colormap, t.z_range.0, t.z_range.1);
-            t.texture = Some(ctx.load_texture("rings_zs", ci, TextureOptions::NEAREST));
+            let tex = ctx.load_texture("rings_zs", ci, TextureOptions::NEAREST);
+            t.texture = Some((colormap, tex));
         }
         let has_final = t.final_result.is_some();
         let avail = ui.available_size();
@@ -1233,11 +1278,8 @@ impl RingsTab {
         let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
         if scroll != 0.0 && response.hovered() {
             let factor = (1.0 + scroll * 0.001).clamp(0.8, 1.25);
-            if let Some(cursor) = ctx.input(|i| i.pointer.hover_pos()) {
-                let before = cursor - rect.center().to_vec2() - self.pan;
-                self.zoom = (self.zoom * factor).clamp(0.2, 60.0);
-                self.pan = cursor - rect.center().to_vec2() - before * factor;
-            }
+            let cursor = response.hover_pos().unwrap_or(rect.center()) - rect.center();
+            zoom_toward(&mut self.zoom, &mut self.pan, cursor, factor, 0.2..=60.0);
         }
 
         // editing: before Finalize the candidates and added rings, after it (with "Show final") the final rings
@@ -1380,7 +1422,7 @@ impl RingsTab {
 
         // draw
         let painter = painter.with_clip_rect(rect);
-        if let Some(tex) = &t.texture {
+        if let Some((_, tex)) = &t.texture {
             painter.image(
                 tex.id(),
                 egui::Rect::from_min_size(origin, Vec2::new(w * scale, h * scale)),
@@ -1718,11 +1760,16 @@ fn histogram(ui: &mut egui::Ui, rings: &[FinalRing], mean: bool, include_edge: b
 }
 
 /// Image with the final rings drawn (2× nearest upscale, at least 1024 px wide).
-fn overlay_png(t: &Tune, rings: &[FinalRing], path: &Path) -> Result<(), String> {
+fn overlay_png(
+    t: &Tune,
+    rings: &[FinalRing],
+    colormap: Colormap,
+    path: &Path,
+) -> Result<(), String> {
     let (w, h) = (t.zs.w, t.zs.h);
     let k = (1024 / w.max(1)).max(2);
     let data: Vec<f32> = t.zs.data.iter().map(|&v| v as f32).collect();
-    let rgba = to_rgba_bytes(&data, h, w, Colormap::AfmHot, t.z_range.0, t.z_range.1);
+    let rgba = to_rgba_bytes(&data, h, w, colormap, t.z_range.0, t.z_range.1);
     let (ow, oh) = (w * k, h * k);
     let mut img = image::RgbaImage::new(ow as u32, oh as u32);
     for y in 0..oh {
@@ -1774,4 +1821,68 @@ fn overlay_png(t: &Tune, rings: &[FinalRing], path: &Path) -> Result<(), String>
     }
     img.save(path)
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab_with_job(rx: Receiver<JobMsg>) -> RingsTab {
+        let r = PickResult {
+            candidates: vec![],
+            features: vec![],
+            feature_names: vec![],
+            methods: vec![],
+            per_method: vec![],
+            zs: Grid::from_f32(4, 4, &[0.0; 16]),
+            sigma: 1.0,
+            nm_per_px: 1.0,
+            lateral_scale: 1.0,
+            psf_px: 1.0,
+            warnings: vec![],
+            seconds_front: 0.0,
+        };
+        RingsTab {
+            tune: Some(Tune::from_pick(None, PickParams::default(), r, 0.3)),
+            job: Some(Job {
+                rx,
+                cancel: Arc::new(AtomicBool::new(false)),
+                what: "Finalize",
+                log: vec![],
+                started: std::time::Instant::now(),
+                edit_gen: 0,
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_crashed_worker_frees_the_tab() {
+        let (tx, rx) = channel();
+        let mut tab = tab_with_job(rx);
+        tab.poll_job();
+        assert!(tab.busy(), "still running");
+        drop(tx);
+        tab.poll_job();
+        assert!(!tab.busy());
+        assert!(tab.status.contains("failed"), "{}", tab.status);
+    }
+
+    #[test]
+    fn edits_made_during_finalize_leave_the_result_stale() {
+        for edited in [false, true] {
+            let (tx, rx) = channel();
+            let mut tab = tab_with_job(rx);
+            if edited {
+                tab.tune.as_mut().unwrap().add(1.0, 1.0, Some(2.0), false);
+            }
+            tx.send(JobMsg::Finalized(Box::default())).unwrap();
+            // The worker's sender is gone by the time its result is read.
+            drop(tx);
+            tab.poll_job();
+            let t = tab.tune.as_ref().unwrap();
+            assert!(!tab.busy() && t.final_result.is_some());
+            assert_eq!(t.final_stale, edited);
+        }
+    }
 }

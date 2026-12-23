@@ -25,6 +25,7 @@ use crate::analysis::{
     export_csv, export_profile_png, judge_display_range, line_profile, nice_scale,
 };
 use crate::colormap::{to_color_image, Colormap};
+use crate::export::ask_save_path;
 use crate::height_image::HeightImage;
 use egui::{
     Color32, Pos2, Rect, Stroke, StrokeKind, TextureHandle, TextureId, TextureOptions, Vec2,
@@ -91,6 +92,7 @@ pub struct AfmImageView {
     frame_warning: bool,
     mode: ViewMode,
     hover: Option<HoverSample>,
+    source: Option<std::path::PathBuf>,
 }
 
 impl Default for AfmImageView {
@@ -120,6 +122,7 @@ impl Default for AfmImageView {
             frame_warning: false,
             mode: ViewMode::Image,
             hover: None,
+            source: None,
         }
     }
 }
@@ -404,6 +407,12 @@ impl AfmImageView {
     pub fn set_status(&mut self, msg: impl Into<String>, warn: bool) {
         self.status_msg = msg.into();
         self.status_warn = warn;
+    }
+
+    /// The file the image came from. The export dialogs propose names and a
+    /// folder based on it.
+    pub fn set_source(&mut self, source: Option<std::path::PathBuf>) {
+        self.source = source;
     }
 
     /// Whether [`ui`](Self::ui) and [`profile_ui`](Self::profile_ui) show the
@@ -987,9 +996,7 @@ impl AfmImageView {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui.button("Save CSV").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("CSV", &["csv"])
-                    .save_file()
+                if let Some(path) = ask_save_path(self.source.as_deref(), "_profile", "CSV", "csv")
                 {
                     match export_csv(&self.profile, &path) {
                         Ok(_) => self.set_status("CSV saved.", false),
@@ -998,9 +1005,7 @@ impl AfmImageView {
                 }
             }
             if ui.button("Save PNG").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PNG", &["png"])
-                    .save_file()
+                if let Some(path) = ask_save_path(self.source.as_deref(), "_profile", "PNG", "png")
                 {
                     match export_profile_png(&self.profile, &path) {
                         Ok(_) => self.set_status("PNG saved.", false),
